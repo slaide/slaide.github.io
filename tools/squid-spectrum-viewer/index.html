@@ -77,6 +77,7 @@
     dialog form .controls { margin-top: 0; }
     .controls input[type=number] { width: 100px; }
     .actions { justify-content: flex-end; }
+    .wheel-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 8px; }
     .share-url { width: 100%; min-height: 90px; padding: 8px; resize: vertical; font: 13px/1.4 ui-monospace, monospace; color: var(--ink); }
     .mini { cursor: pointer; }
     .mini:hover rect.frame, .mini:focus rect.frame { stroke: #dbece3; stroke-width: 2; }
@@ -113,6 +114,8 @@
     <div class="bar">
       <h2 id="acquisition-title">Acquisition</h2>
       <div class="actions">
+        <button id="new-setup">New setup</button>
+        <button id="edit-optics" hidden="">Manage optics</button>
         <button id="edit-lights">Manage lights</button>
         <button id="edit-channels">Manage channels</button>
       </div>
@@ -219,7 +222,12 @@ const options = (items, selected) => items.map(([value, name]) =>
 const microscope = () => microscopes[state.microscope];
 const setup = () => state.setups[state.microscope] ??= structuredClone(microscope().defaults);
 const lightList = () => [['off', 'Light off'], ...setup().lights.map(light => [light.id, light.name])];
-const emissionFilter = slot => slot.optic === null ? null : db.filters[slot.optic];
+function opticById(id, dataset = db) {
+  if (id === 'reference-exciter') return dataset.exciter;
+  if (id === 'reference-mirror') return dataset.mirror;
+  return Object.hasOwn(dataset.filters, id) ? dataset.filters[id] : null;
+}
+const emissionFilter = slot => opticById(slot.optic);
 const filterName = slot => emissionFilter(slot)?.name ?? 'Empty (unfiltered)';
 const filterList = () => microscope().wheel.map(slot => [
   slot.position, microscope().fixed ? filterName(slot) : `${slot.position} · ${filterName(slot)}`
@@ -344,6 +352,8 @@ function line(x, y, endX, endY, color, width = 2, dash = '') {
 }
 
 function bench(model, shown, light, exciter, mirror, slot) {
+  const isCustom = microscope().custom;
+  const absentOptic = isCustom ? 'None' : 'Undocumented';
   const source = (title, values) => ({title, kind: 'source', lines: [{values, color: '#ffcf70'}]});
   const emission = (title, field) => ({
     title, kind: 'emission', lines: shown.filter(result => !result.unknown).map(result => ({
@@ -358,9 +368,9 @@ function bench(model, shown, light, exciter, mirror, slot) {
       lines: shown.map(({reporter}) => ({color: reporter.color, values: axis.map(wavelength => at(reporter.ex, wavelength))}))
     },
     emission('Sample fluorescence', 'emission'),
-    emission(mirror ? 'After dichroic' : 'Return path (estimated)', 'returned'),
+    emission(mirror ? 'After dichroic' : isCustom ? 'Return path' : 'Return path (estimated)', 'returned'),
     emission('At camera', 'detected'),
-    source(exciter ? 'After excitation filter' : 'Unfiltered source (estimated)', model.clean)
+    source(exciter ? 'After excitation filter' : isCustom ? 'Unfiltered source' : 'Unfiltered source (estimated)', model.clean)
   ];
   incidentPeak = Math.max(...model.incident);
   sharedTop = Math.max(1, Math.ceil(Math.max(...plots.filter(plot => plot.kind === 'emission').map(peak)) / refPeak));
@@ -394,9 +404,9 @@ function bench(model, shown, light, exciter, mirror, slot) {
     <rect x="486" y="425" width="58" height="31" rx="5" fill="#688182" stroke="#cee1d6"/>
     <path d="M495 430H535" stroke="#a8e7cb" stroke-width="3"/>`;
   svg += txt(23, 255, light?.name ?? 'Light off', 14);
-  svg += txt(188, 260, 'Excitation filter', 14) + txt(182, 275, exciter?.name ?? 'Undocumented', 10);
+  svg += txt(188, 260, 'Excitation filter', 14) + txt(182, 275, exciter?.name ?? absentOptic, 10);
   svg += txt(462, 43, 'Sample', 15) + txt(454, 135, 'Objective', 11);
-  svg += txt(416, 243, 'Dichroic', 14) + txt(416, 259, mirror?.name ?? 'Undocumented', 10);
+  svg += txt(416, 243, 'Dichroic', 14) + txt(416, 259, mirror?.name ?? absentOptic, 10);
   svg += txt(380, 323, microscope().fixed ? 'Fixed emission filter' : 'Emission wheel', 14);
   svg += txt(460, 353, filterName(slot), 10, '#c3d6d1', 'end');
   svg += txt(454, 477, 'Imaging camera', 14);
@@ -412,8 +422,8 @@ function draw() {
   const acquisition = setup();
   const light = byId(acquisition.lights, acquisition.light);
   const slot = hardware.wheel.find(entry => entry.position === acquisition.filter);
-  const exciter = hardware.usesExcitationOptics ? db.exciter : null;
-  const mirror = hardware.usesExcitationOptics ? db.mirror : null;
+  const exciter = hardware.custom ? opticById(hardware.exciter) : hardware.usesExcitationOptics ? db.exciter : null;
+  const mirror = hardware.custom ? opticById(hardware.mirror) : hardware.usesExcitationOptics ? db.mirror : null;
   const filter = emissionFilter(slot);
   const members = db.reporters.filter(reporter => state.sample.includes(reporter.name));
   if (!members.some(reporter => reporter.name === state.view)) state.view = 'mix';
@@ -427,11 +437,15 @@ function draw() {
   $('emission-label').textContent = hardware.fixed ? 'Fixed emission filter' : 'Emission wheel';
   $('emission-filter').innerHTML = options(filterList(), acquisition.filter);
   $('emission-filter').disabled = !!hardware.fixed;
+  $('edit-optics').hidden = !hardware.custom;
+  $('edit-channels').disabled = !acquisition.lights.length;
   $('source-info').textContent = light ? [
     light.slot && `Slot ${light.slot}`, `${light.nm} nm center`, light.width ? `${light.width} nm FWHM` : 'nominal line',
     `${light.flux}× incident photon flux`
   ].filter(Boolean).join(' · ') : 'Fluorescence illumination is off.';
-  $('setup-note').textContent = [hardware.note, light?.note].filter(Boolean).join(' ');
+  const startHint = hardware.custom && !acquisition.lights.length ?
+    'Add a light and import a reporter to calculate fluorescence. Use Manage optics to configure filters.' : '';
+  $('setup-note').textContent = [hardware.note, light?.note, startHint].filter(Boolean).join(' ');
 
   const focusedSample = document.activeElement?.dataset.reporter;
   $('sample').innerHTML = db.reporters.map((reporter, index) =>
@@ -442,9 +456,11 @@ function draw() {
   $('scale').value = state.scale;
   bench(model, shown, light, exciter, mirror, slot);
   $('legend').innerHTML = shown.map(({reporter}) => swatch(reporter)).join('') || 'Sample is empty';
-  const scaleNote = state.scale === 'current' ?
-    'Each emission plot is scaled to its tallest visible peak. Reporter heights within a plot are comparable.' :
-    'All emission plots share the same scale. A value of 1 is the reference peak at the sample.';
+  let scaleNote = 'Each emission plot is scaled to its tallest visible peak. Reporter heights within a plot are comparable.';
+  if (state.scale === 'fixed') {
+    scaleNote = 'All emission plots share the same vertical scale.';
+    if (bundle.reference) scaleNote += ' A value of 1 is the reference peak at the sample.';
+  }
   $('scale-note').textContent = scaleNote + ' Select a spectrum to enlarge it.';
 
   const known = model.results.filter(result => !result.unknown);
@@ -613,11 +629,174 @@ function editor(kind, id) {
 $('edit-lights').onclick = () => editor('lights', setup().light);
 $('edit-channels').onclick = () => editor('channels', setup().channel);
 
-function readSpectrum(csv) {
+function customMicroscope(name = 'Custom setup') {
+  return {
+    name,
+    custom: true,
+    exciter: null,
+    mirror: null,
+    wheel: [{position: 1, optic: null}],
+    defaults: {lights: [], channels: [], light: 'off', filter: 1, channel: ''}
+  };
+}
+
+$('new-setup').onclick = () => {
+  modal('New custom setup', `
+    <form id="new-setup-form">
+      <label>Setup name<input name="name" maxlength="60" required></label>
+      <div class="actions"><button class="solid">Create setup</button></div>
+    </form>`);
+  $('new-setup-form').onsubmit = event => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const name = form.elements.name.value.trim();
+    if (!name) {
+      form.elements.name.setCustomValidity('Enter a setup name.');
+      form.elements.name.reportValidity();
+      return;
+    }
+    const id = 'custom-' + Date.now();
+    microscopes[id] = customMicroscope(name);
+    state.microscope = id;
+    draw();
+    $('modal').close();
+  };
+  $('new-setup-form').elements.name.oninput = event => event.target.setCustomValidity('');
+};
+
+$('edit-optics').onclick = () => {
+  const hardware = microscope();
+  if (!hardware.custom) return;
+  const builtInOptics = [['reference-exciter', db.exciter], ['reference-mirror', db.mirror]].filter(([, optic]) => optic);
+  const opticOptions = (selected, empty = 'None') => options([
+    ['', empty], ...[...builtInOptics, ...Object.entries(db.filters)].map(([id, optic]) => [id, optic.name])
+  ], selected ?? '');
+  const slotField = (position, optic) => `<label>Position ${esc(position)}
+    <select name="slot-${esc(position)}" data-position="${esc(position)}">${opticOptions(optic, 'Empty (unfiltered)')}</select>
+    </label>`;
+  modal('Manage optics', `
+    <form id="optics-form">
+      <label>Setup name<input name="name" maxlength="60" value="${esc(hardware.name)}" required></label>
+      <div class="wheel-fields">
+        <label>Excitation filter<select name="exciter">${opticOptions(hardware.exciter)}</select></label>
+        <label>Dichroic<select name="mirror">${opticOptions(hardware.mirror)}</select></label>
+      </div>
+      <div>
+        <p class="fine">Emission wheel</p>
+        <div id="wheel-fields" class="wheel-fields">${hardware.wheel.map(slot => slotField(slot.position, slot.optic)).join('')}</div>
+      </div>
+      <div class="actions">
+        <button id="add-position" type="button">Add wheel position</button>
+        <button class="solid">Save optics</button>
+      </div>
+    </form>
+    <details>
+      <summary>Import transmission CSV</summary>
+      <form id="optic-import-form">
+        <label>Optic name<input name="name" maxlength="60" required></label>
+        <label>Transmission CSV<input name="file" type="file" accept=".csv,text/csv" required></label>
+        <label>Transmission units<select name="units">
+          <option value="100">Percent (0–100)</option>
+          <option value="1">Fraction (0–1)</option>
+        </select></label>
+        <small>Use wavelength and transmission columns. The dichroic uses the measured transmission curve.</small>
+        <p class="fine" id="optic-import-status" role="status"></p>
+        <div class="actions"><button class="solid">Import optic</button></div>
+      </form>
+    </details>`);
+  const optics = $('optics-form');
+  let lastPosition = Math.max(...hardware.wheel.map(slot => slot.position));
+  $('add-position').onclick = () => {
+    $('wheel-fields').insertAdjacentHTML('beforeend', slotField(++lastPosition, null));
+  };
+  optics.elements.name.oninput = event => event.target.setCustomValidity('');
+  optics.onsubmit = event => {
+    event.preventDefault();
+    const name = optics.elements.name.value.trim();
+    if (!name) {
+      optics.elements.name.setCustomValidity('Enter a setup name.');
+      optics.elements.name.reportValidity();
+      return;
+    }
+    hardware.name = name;
+    hardware.exciter = optics.elements.exciter.value || null;
+    hardware.mirror = optics.elements.mirror.value || null;
+    hardware.wheel = Array.from(optics.querySelectorAll('[data-position]'), select => ({
+      position: Number(select.dataset.position), optic: select.value || null
+    }));
+    draw();
+    $('modal').close();
+  };
+  $('optic-import-form').onsubmit = async event => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const data = new FormData(form);
+    const button = form.querySelector('button');
+    const status = $('optic-import-status');
+    button.disabled = true;
+    try {
+      const name = data.get('name').trim();
+      if (!name) throw Error('Enter an optic name.');
+      const file = data.get('file');
+      if (file.size > 5e6) throw Error('Choose a CSV smaller than 5 MB.');
+      const t = readTransmission(await file.text(), Number(data.get('units')));
+      if (!form.isConnected || !$('modal').open) return;
+      const id = 'optic-' + Date.now();
+      db.filters[id] = {name, t};
+      for (const select of optics.querySelectorAll('select')) select.add(new Option(name, id));
+      form.reset();
+      status.textContent = `${name} imported. Choose where to use it above.`;
+    } catch (reason) {
+      status.textContent = reason.message;
+    } finally {
+      button.disabled = false;
+    }
+  };
+};
+
+function spectralCsv(csv) {
   const rows = csv.trim().split(/\r?\n/);
   const cells = row => row.split(',').map(value => value.trim().replaceAll('"', ''));
   const headers = cells(rows.shift().toLowerCase().replace(/^\uFEFF/, ''));
   const wave = headers.findIndex(header => /^(wavelength|nm)/.test(header));
+  return {headers, wave, rows, cells};
+}
+
+function sampleCurve(samples, scale) {
+  const sorted = [...samples].sort(([first], [second]) => first - second);
+  if (sorted.length < 2) throw Error('Each curve needs at least two distinct wavelengths.');
+  const start = Math.ceil(sorted[0][0]);
+  const end = Math.floor(sorted.at(-1)[0]);
+  const values = [];
+  let i = 1;
+  for (let wavelength = start; wavelength <= end; wavelength++) {
+    while (sorted[i][0] < wavelength) i++;
+    const [left, first] = sorted[i - 1];
+    const [right, second] = sorted[i];
+    values.push((first + (second - first) * (wavelength - left) / (right - left)) / scale);
+  }
+  if (!values.length) throw Error('Each curve needs data on the 1 nm sampling grid.');
+  return {start, values};
+}
+
+function readTransmission(csv, scale) {
+  const {headers, wave, rows, cells} = spectralCsv(csv);
+  const column = headers.findIndex(header => /^(t\b|transmission\b)/.test(header));
+  if (wave < 0 || column < 0) throw Error('Use wavelength and transmission headers.');
+  const samples = new Map();
+  for (const row of rows) {
+    const values = cells(row);
+    const wavelength = Number(values[wave]);
+    if (!Number.isFinite(wavelength) || wavelength < 150 || wavelength > 3000 || !values[column]) continue;
+    const value = Number(values[column]);
+    if (!Number.isFinite(value) || value < 0 || value > scale) throw Error(`Transmission must be between 0 and ${scale}.`);
+    samples.set(wavelength, value);
+  }
+  return sampleCurve(samples, scale);
+}
+
+function readSpectrum(csv) {
+  const {headers, wave, rows, cells} = spectralCsv(csv);
   const ex = headers.findIndex(header => /(^|\s)(ex|excitation)$/.test(header));
   const em = headers.findIndex(header => /(^|\s)(em|emission)$/.test(header));
   if (Math.min(wave, ex, em) < 0) {
@@ -634,22 +813,12 @@ function readSpectrum(csv) {
     });
   }
   return points.map(samples => {
-    const sorted = [...samples].sort(([first], [second]) => first - second);
     let peak = 0;
     for (const value of samples.values()) peak = Math.max(peak, value);
-    if (sorted.length < 2 || !peak) throw Error('Each curve needs two wavelength samples and a positive peak.');
-    const start = Math.ceil(sorted[0][0]);
-    const end = Math.floor(sorted.at(-1)[0]);
-    const values = [];
-    let i = 1;
-    for (let wavelength = start; wavelength <= end; wavelength++) {
-      while (sorted[i][0] < wavelength) i++;
-      const [left, first] = sorted[i - 1];
-      const [right, second] = sorted[i];
-      values.push((first + (second - first) * (wavelength - left) / (right - left)) / peak);
-    }
-    if (!values.some(value => value > 0)) throw Error('Each curve needs positive data on the 1 nm sampling grid.');
-    return {start, values};
+    if (!peak) throw Error('Each curve needs a positive peak.');
+    const curve = sampleCurve(samples, peak);
+    if (!curve.values.some(value => value > 0)) throw Error('Each curve needs positive data on the 1 nm sampling grid.');
+    return curve;
   });
 }
 
@@ -701,6 +870,15 @@ const maxLinkPayload = 1_000_000;
 const maxSetupBytes = 8 * 1024 * 1024;
 const embeddedBundle = JSON.parse($('workbench-data').textContent);
 const exportPage = document.documentElement.cloneNode(true);
+
+function emptyBundle() {
+  return {
+    version: workbenchVersion,
+    dataset: {filters: {}, reporters: []},
+    microscopes: {custom: customMicroscope()},
+    configuration: {microscope: 'custom', sample: [], scale: 'current', view: 'mix', setups: {}}
+  };
+}
 
 function downloadPage(data, filename) {
   const page = exportPage.cloneNode(true);
@@ -833,10 +1011,14 @@ function configure(data) {
   }
   const optics = [...Object.values(dataset.filters), dataset.exciter, dataset.mirror].filter(Boolean);
   if (!optics.every(optic => validCurve(optic.t))) throw Error('The setup contains an invalid filter spectrum.');
+  const validOptic = id => id == null || Boolean(opticById(id, dataset));
   for (const [id, preset] of Object.entries(presets)) {
     const wheel = preset.wheel;
-    if (!Array.isArray(wheel) || !wheel.every(slot => slot.optic === null || Object.hasOwn(dataset.filters, slot.optic))) {
+    if (!Array.isArray(wheel) || !wheel.every(slot => Number.isInteger(slot.position) && validOptic(slot.optic))) {
       throw Error('The setup contains an invalid emission wheel.');
+    }
+    if (preset.custom && (!validOptic(preset.exciter) || !validOptic(preset.mirror))) {
+      throw Error('The setup contains an unknown excitation optic.');
     }
     for (const acquisition of [preset.defaults, configuration.setups[id] ?? preset.defaults]) {
       if (!Array.isArray(acquisition?.lights) || !acquisition.lights.every(validLight) ||
@@ -846,15 +1028,22 @@ function configure(data) {
       }
     }
   }
-  const referenceReporter = dataset.reporters.find(reporter => reporter.name === reference?.reporter);
-  if (!referenceReporter || !validLight(reference.light) || !Object.hasOwn(dataset.filters, reference.filter)) {
-    throw Error('The setup is missing its brightness reference.');
-  }
-  const model = simulate(reference.light, dataset.exciter, dataset.mirror, dataset.filters[reference.filter], [referenceReporter]);
-  const result = model.results[0];
-  const peak = Math.max(...result.emission);
-  if (!(peak > 0 && Number.isFinite(peak) && result.area > 0 && Number.isFinite(result.area))) {
-    throw Error('The brightness reference has no detected signal.');
+  refPeak = 1;
+  refArea = 100;
+  let referenceInfo = 'Brightness is reported in relative units based on the entered photon flux and reporter properties.';
+  if (reference) {
+    const reporter = dataset.reporters.find(candidate => candidate.name === reference.reporter);
+    if (!reporter || !validLight(reference.light) || !Object.hasOwn(dataset.filters, reference.filter)) {
+      throw Error('The setup is missing its brightness reference.');
+    }
+    const model = simulate(reference.light, dataset.exciter, dataset.mirror, dataset.filters[reference.filter], [reporter]);
+    const result = model.results[0];
+    refPeak = Math.max(...result.emission);
+    refArea = result.area;
+    if (!(refPeak > 0 && Number.isFinite(refPeak) && refArea > 0 && Number.isFinite(refArea))) {
+      throw Error('The brightness reference has no detected signal.');
+    }
+    referenceInfo = `100 brightness units = ${reference.description ?? reference.reporter}`;
   }
 
   bundle = data;
@@ -862,9 +1051,7 @@ function configure(data) {
   state = configuration;
   microscopes = presets;
   Object.setPrototypeOf(state.setups, null);
-  refPeak = peak;
-  refArea = result.area;
-  $('reference-info').textContent = `100 brightness units = ${reference.description ?? reference.reporter}`;
+  $('reference-info').textContent = referenceInfo;
   draw();
 }
 
@@ -877,11 +1064,10 @@ async function loadWorkbench() {
   $('workbench-actions').hidden = true;
   if ($('modal').open) $('modal').close();
   status.hidden = false;
-  status.textContent = payload !== null ? 'Opening shared setup…' : 'Open a shared setup link to view its optics and spectra.';
+  status.textContent = payload !== null ? 'Opening shared setup…' : 'Opening workbench…';
   try {
-    const data = payload === null ? structuredClone(embeddedBundle) : await decodePayload(payload);
+    const data = payload === null ? structuredClone(embeddedBundle ?? emptyBundle()) : await decodePayload(payload);
     if (id !== loadId) return;
-    if (!data && payload === null) return;
     configure(data);
     status.hidden = true;
     $('workbench').hidden = false;
