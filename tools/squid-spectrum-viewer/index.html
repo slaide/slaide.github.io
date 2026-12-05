@@ -1,0 +1,897 @@
+<!doctype html>
+<html lang="en"><head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Fluorescence workbench</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --ink: #172e31;
+      --muted: #496361;
+      --line: #cbd6cc;
+      --paper: #f3f5ef;
+      --accent: #186857;
+    }
+    * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    body { margin: 0; background: var(--paper); color: var(--ink); font: 15px/1.5 system-ui, sans-serif; }
+    main { max-width: 1230px; margin: auto; padding: 26px clamp(14px, 3vw, 42px) 40px; }
+    header, .bar, .controls, .actions, .legend, .legend-items {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px 14px;
+    }
+    header, .bar { justify-content: space-between; }
+    header { margin-bottom: 20px; }
+    h1 { font: 500 clamp(31px, 4vw, 47px)/1.07 Georgia, serif; letter-spacing: -.05em; margin: 0; }
+    h2 { margin: 0; font-size: 19px; letter-spacing: -.025em; }
+    p { margin: 5px 0; color: var(--muted); }
+    button, select, input {
+      font: inherit;
+      color: inherit;
+      border: 1px solid #aebfb4;
+      background: white;
+      border-radius: 6px;
+      padding: 7px 10px;
+      max-width: 100%;
+    }
+    button { cursor: pointer; }
+    button:hover, select:hover { border-color: var(--accent); }
+    :focus-visible { outline: 3px solid #c46719; outline-offset: 2px; }
+    button.solid { background: #1b5047; border-color: #1b5047; color: white; }
+    label { display: grid; gap: 3px; font-size: 13px; font-weight: 600; min-width: 0; }
+    .controls { align-items: end; margin-top: 12px; }
+    .controls label select { width: 100%; }
+    .panel { padding: 16px 20px; background: white; border: 1px solid var(--line); border-radius: 11px; margin: 12px 0; }
+    .fine, small { font-size: 13px; color: var(--muted); }
+    #source-info { margin-top: 10px; }
+    .setup-note { color: #85430d; }
+    .setup-note:empty { display: none; }
+    .check { display: inline-flex; align-items: center; gap: 5px; margin: 5px 12px 0 0; font-weight: 450; }
+    .check input { accent-color: var(--accent); }
+    #path { background: #11282b; color: #eff8ef; border-radius: 12px; overflow: hidden; margin: 16px 0 12px; }
+    .bench-head { padding: 13px 20px 4px; }
+    .bench-head select { background: #1d393a; color: #f2f7ec; border-color: #658181; font-size: 13px; }
+    .bench-head label { display: flex; align-items: center; gap: 8px; }
+    .diagram, .scroll { overflow-x: auto; }
+    .diagram { scrollbar-color: #658984 #172e31; }
+    .diagram > svg { width: 100%; min-width: 720px; display: block; }
+    .pan-hint { display: none; }
+    .legend { padding: 7px 20px 0; font-size: 13px; }
+    .dot { display: inline-block; vertical-align: baseline; width: 10px; height: 10px; border-radius: 50%; margin-right: 5px; border: 1px solid #536363; }
+    .scale-note { color: #bed4ce; font-size: 12px; margin: 0; padding: 7px 20px 13px; }
+    table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+    th, td { text-align: right; padding: 8px 5px; border-bottom: 1px solid #e4e9e3; }
+    th:first-child, td:first-child { text-align: left; }
+    thead th { font-size: 12px; color: var(--muted); }
+    tbody th { font-weight: 500; }
+    #total { font-weight: 650; }
+    details { border-top: 1px solid var(--line); margin-top: 14px; padding-top: 10px; }
+    summary { cursor: pointer; font-weight: 600; }
+    .references { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 8px; }
+    a { color: var(--accent); }
+    dialog { border: 1px solid var(--line); border-radius: 12px; padding: 22px; width: min(660px, 95vw); max-height: 90vh; color: var(--ink); }
+    dialog::backdrop { background: #0b202bbc; }
+    dialog form { display: grid; gap: 12px; margin: 12px 0 0; }
+    dialog form .controls { margin-top: 0; }
+    .controls input[type=number] { width: 100px; }
+    .actions { justify-content: flex-end; }
+    .share-url { width: 100%; min-height: 90px; padding: 8px; resize: vertical; font: 13px/1.4 ui-monospace, monospace; color: var(--ink); }
+    .mini { cursor: pointer; }
+    .mini:hover rect.frame, .mini:focus rect.frame { stroke: #dbece3; stroke-width: 2; }
+    .expanded { background: #11282b; border-radius: 8px; width: 100%; display: block; margin-top: 12px; }
+    @media (max-width: 760px) {
+      .pan-hint { display: block; margin: 0; padding: 2px 12px 4px; color: #bed4ce; }
+    }
+    @media (max-width: 600px) {
+      main { padding: 18px 10px; }
+      .panel { padding: 12px; }
+      .bench-head { padding: 12px; }
+      .legend, .scale-note { padding-left: 12px; }
+      th, td { padding-inline: 3px; font-size: 12px; }
+      thead th { font-size: 11px; }
+    }
+  </style>
+</head>
+<body>
+<main>
+  <header>
+    <div>
+      <h1>Fluorescence workbench</h1>
+      <p>Explore illumination, fluorescence and channel bleed-through.</p>
+    </div>
+    <div id="workbench-actions" class="actions" hidden="">
+      <button id="share" class="solid">Share setup</button>
+      <button id="export">Download configured HTML</button>
+    </div>
+  </header>
+
+  <section id="load-status" class="panel" role="status" hidden=""></section>
+  <div id="workbench" hidden="">
+  <section class="panel" aria-labelledby="acquisition-title">
+    <div class="bar">
+      <h2 id="acquisition-title">Acquisition</h2>
+      <div class="actions">
+        <button id="edit-lights">Manage lights</button>
+        <button id="edit-channels">Manage channels</button>
+      </div>
+    </div>
+    <div class="controls">
+      <label>Microscope<select id="microscope"></select></label>
+      <label>Imaging channel<select id="channels"></select></label>
+      <label>Active source<select id="active-light"></select></label>
+      <label><span id="emission-label">Emission filter</span><select id="emission-filter"></select></label>
+    </div>
+    <p class="fine" id="source-info"></p>
+    <p class="fine setup-note" id="setup-note"></p>
+  </section>
+
+  <section class="panel" aria-labelledby="sample-title">
+    <div class="bar">
+      <h2 id="sample-title">Sample</h2>
+      <button id="add-reporter">Import reporter CSV</button>
+    </div>
+    <div class="bar">
+      <div id="sample" role="group" aria-label="Reporters in the sample"></div>
+      <label>Display<select id="view"></select></label>
+    </div>
+  </section>
+
+  <section id="path" aria-labelledby="path-title">
+    <div class="bar bench-head">
+      <h2 id="path-title">Optical path</h2>
+      <label>Emission scale
+        <select id="scale">
+          <option value="fixed">Shared reference</option>
+          <option value="current">Normalize each plot</option>
+        </select>
+      </label>
+    </div>
+    <p class="pan-hint fine">Scroll sideways to see the full optical path.</p>
+    <div class="diagram" tabindex="0" role="region" aria-label="Scrollable optical path">
+      <svg id="bench" viewBox="0 0 1000 500" aria-label="Epifluorescence optical path with seven expandable spectra"></svg>
+    </div>
+    <div id="legend" class="legend"></div>
+    <p id="scale-note" class="scale-note"></p>
+  </section>
+
+  <section class="panel" aria-labelledby="signal-title">
+    <div class="bar">
+      <h2 id="signal-title">Integrated camera signal</h2>
+      <span id="total" aria-live="polite"></span>
+    </div>
+    <p class="fine" id="reference-info"></p>
+    <div class="scroll" tabindex="0" role="region" aria-label="Camera signal by reporter">
+      <table>
+        <thead><tr>
+          <th scope="col">Reporter</th>
+          <th scope="col">Effective excitation</th>
+          <th scope="col">Emission passed</th>
+          <th scope="col">Brightness units</th>
+          <th scope="col">Signal share</th>
+        </tr></thead>
+        <tbody id="rows"></tbody>
+      </table>
+    </div>
+    <p class="fine" id="coverage" aria-live="polite"></p>
+    <details>
+      <summary>Spectral data and model assumptions</summary>
+      <div id="refs" class="references"></div>
+      <p class="fine">Effective excitation is the photon-weighted response relative to a reporter’s own excitation peak. Each LED starts as a nominal line. Set its full width at half maximum (FWHM) to model a Gaussian. Flux is relative incident photon flux integrated over wavelength.</p>
+      <p class="fine">The model uses dichroic reflectance ≈ 1 − transmission, equal mature-reporter concentrations and flat camera quantum efficiency. It estimates reporter fluorescence and bleed-through. Direct illumination leakage, scatter, autofluorescence and excitation-dependent emission are outside the model.</p>
+      <p class="fine">Emission curves are normalized by their reported area. Plots and detected signal cover 350–850 nm. Unmeasured emission tails are omitted. The model omits light outside a known optic’s tabulated range. Incomplete excitation coverage is flagged in the signal table.</p>
+    </details>
+  </section>
+  </div>
+
+  <noscript><p>This workbench requires JavaScript to calculate and display spectra.</p></noscript>
+</main>
+
+<dialog id="modal" aria-labelledby="modal-title">
+  <div class="bar">
+    <h2 id="modal-title"></h2>
+    <form method="dialog" style="margin: 0"><button>Close</button></form>
+  </div>
+  <div id="modal-body"></div>
+</dialog>
+
+<script type="application/json" id="workbench-data">null</script>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+let bundle, db, state, microscopes, refPeak, refArea;
+
+const minWavelength = 350;
+const maxWavelength = 850;
+const axis = Array.from({length: maxWavelength - minWavelength + 1}, (_, i) => minWavelength + i);
+const sum = values => values.reduce((total, value) => total + value, 0);
+const at = (curve, wavelength) => curve.values[wavelength - curve.start] ?? null;
+const transmission = (optic, wavelength) => optic ? (at(optic.t, wavelength) ?? 0) : 1;
+const byId = (items, id) => items.find(item => item.id === id);
+const esc = value => String(value).replace(/[&<>"']/g, char =>
+  ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[char]));
+const color = value => /^#[0-9a-f]{6}$/i.test(value) ? value : '#779bff';
+const options = (items, selected) => items.map(([value, name]) =>
+  `<option value="${esc(value)}"${String(value) === String(selected) ? ' selected' : ''}>${esc(name)}</option>`
+).join('');
+
+const microscope = () => microscopes[state.microscope];
+const setup = () => state.setups[state.microscope] ??= structuredClone(microscope().defaults);
+const lightList = () => [['off', 'Light off'], ...setup().lights.map(light => [light.id, light.name])];
+const emissionFilter = slot => slot.optic === null ? null : db.filters[slot.optic];
+const filterName = slot => emissionFilter(slot)?.name ?? 'Empty (unfiltered)';
+const filterList = () => microscope().wheel.map(slot => [
+  slot.position, microscope().fixed ? filterName(slot) : `${slot.position} · ${filterName(slot)}`
+]);
+
+function profile(light) {
+  if (!light) return axis.map(() => 0);
+  const values = axis.map(wavelength => light.width
+    ? Math.exp(-4 * Math.log(2) * ((wavelength - light.nm) / light.width) ** 2)
+    : Math.max(0, 1 - Math.abs(wavelength - light.nm)));
+  const total = sum(values);
+  return values.map(value => light.flux * value / total);
+}
+
+function simulate(light, exciter, mirror, filter, reporters) {
+  const incident = profile(light);
+  const clean = axis.map((wavelength, i) => incident[i] * transmission(exciter, wavelength));
+  const delivered = axis.map((wavelength, i) => {
+    if (!mirror) return clean[i];
+    const throughMirror = at(mirror.t, wavelength);
+    return throughMirror === null ? 0 : clean[i] * (1 - throughMirror);
+  });
+  const flux = sum(delivered);
+  const detection = axis.map(wavelength => transmission(filter, wavelength));
+  const returnPath = axis.map(wavelength => transmission(mirror, wavelength));
+  const results = reporters.map(reporter => {
+    let drive = 0;
+    let covered = 0;
+    axis.forEach((wavelength, i) => {
+      const excitation = at(reporter.ex, wavelength);
+      if (excitation !== null) {
+        drive += delivered[i] * excitation;
+        covered += delivered[i];
+      }
+    });
+    const emissionArea = sum(reporter.em.values);
+    const brightness = drive * reporter.ec * reporter.qy;
+    const emissionShape = axis.map(wavelength => (at(reporter.em, wavelength) ?? 0) / emissionArea);
+    const detectedShape = emissionShape.map((value, i) => value * returnPath[i] * detection[i]);
+    const efficiency = sum(detectedShape);
+    return {
+      reporter,
+      unknown: flux > 0 && covered / flux < 0.999,
+      excitation: flux ? drive / flux : 0,
+      efficiency,
+      area: brightness * efficiency,
+      emission: emissionShape.map(value => value * brightness),
+      returned: emissionShape.map((value, i) => value * brightness * returnPath[i]),
+      detected: detectedShape.map(value => value * brightness)
+    };
+  });
+  return {incident, clean, delivered, results};
+}
+
+const pct = value => value > 0 && value < .001 ? '<0.1%' : (100 * value).toFixed(1) + '%';
+const fmt = value => value > 0 && value < .01 ? '<0.01' : value.toFixed(2);
+const swatch = reporter =>
+  `<span><i class="dot" style="background:${color(reporter.color)}"></i>${esc(reporter.name)}</span>`;
+
+let plots = [];
+let incidentPeak = 1;
+let sharedTop = 1;
+const peak = plot => Math.max(0, ...plot.lines.map(line => Math.max(...line.values.filter(Number.isFinite))));
+
+function graph(plot, x, y, width, height, large = false) {
+  const left = x + 36;
+  const right = x + width - 12;
+  const top = y + 24;
+  const bottom = y + height - 19;
+  const xAt = wavelength => left + (wavelength - minWavelength) / (maxWavelength - minWavelength) * (right - left);
+  const shared = plot.kind === 'emission' && state.scale === 'fixed';
+  const divisor = plot.kind === 'emission' ? (shared ? refPeak * sharedTop : peak(plot)) :
+    plot.kind === 'source' ? incidentPeak : 1;
+  const yAt = value => bottom - (divisor ? value / divisor : 0) * (bottom - top);
+  const topLabel = plot.kind === 'excitation' ? '100%' : shared ? sharedTop : '1';
+  let svg = `<rect class="frame" x="${x}" y="${y}" width="${width}" height="${height}" rx="7" fill="#193437" stroke="#416062"/>`;
+  svg += txt(x + 10, y + 15, plot.title, large ? 13 : 11, '#ebf3ed');
+  svg += txt(left - 4, top + 4, topLabel, 9, '#abc2bb', 'end');
+  for (const fraction of [0, .5, 1]) {
+    const gridY = bottom - fraction * (bottom - top);
+    svg += line(left, gridY, right, gridY, '#325054', 1);
+  }
+  const ticks = width < 250 ? [350, 500, 650, 850] : [350, 450, 550, 650, 750, 850];
+  for (const wavelength of ticks) {
+    svg += txt(xAt(wavelength), bottom + 12, wavelength === maxWavelength ? '850 nm' : wavelength,
+      large ? 11 : 8, '#b1cbc5', wavelength === maxWavelength ? 'end' : 'middle');
+  }
+  for (const curve of plot.lines) {
+    let path = '';
+    let start = true;
+    curve.values.forEach((value, i) => {
+      if (value === null) {
+        start = true;
+        return;
+      }
+      path += `${start ? 'M' : 'L'}${xAt(axis[i]).toFixed(1)} ${yAt(value).toFixed(2)}`;
+      start = false;
+    });
+    svg += `<path d="${path}" stroke="${color(curve.color)}" fill="none" stroke-width="${large ? 2.3 : 1.55}"/>`;
+  }
+  if (plot.kind === 'excitation') {
+    const light = byId(setup().lights, setup().light);
+    if (light) {
+      svg += line(xAt(light.nm), top, xAt(light.nm), bottom, '#faf0af', 1, '3 2');
+      for (const curve of plot.lines) {
+        const value = curve.values[Math.round(light.nm) - minWavelength];
+        if (value != null) {
+          svg += `<circle cx="${xAt(light.nm)}" cy="${yAt(value)}" r="2.4" fill="${color(curve.color)}"/>`;
+        }
+      }
+    }
+  }
+  return svg;
+}
+
+function txt(x, y, content, size = 13, color = '#c3d6d1', anchor = 'start') {
+  return `<text x="${x}" y="${y}" fill="${color}" font-family="system-ui,sans-serif" font-size="${size}" text-anchor="${anchor}">${esc(content)}</text>`;
+}
+
+function line(x, y, endX, endY, color, width = 2, dash = '') {
+  return `<path d="M${x} ${y} L${endX} ${endY}" stroke="${color}" stroke-width="${width}" fill="none" stroke-dasharray="${dash}"/>`;
+}
+
+function bench(model, shown, light, exciter, mirror, slot) {
+  const source = (title, values) => ({title, kind: 'source', lines: [{values, color: '#ffcf70'}]});
+  const emission = (title, field) => ({
+    title, kind: 'emission', lines: shown.filter(result => !result.unknown).map(result => ({
+      color: result.reporter.color, values: result[field]
+    }))
+  });
+  plots = [
+    source('Source output', model.incident),
+    source('Light at sample', model.delivered),
+    {
+      title: 'Reporter excitation', kind: 'excitation',
+      lines: shown.map(({reporter}) => ({color: reporter.color, values: axis.map(wavelength => at(reporter.ex, wavelength))}))
+    },
+    emission('Sample fluorescence', 'emission'),
+    emission(mirror ? 'After dichroic' : 'Return path (estimated)', 'returned'),
+    emission('At camera', 'detected'),
+    source(exciter ? 'After excitation filter' : 'Unfiltered source (estimated)', model.clean)
+  ];
+  incidentPeak = Math.max(...model.incident);
+  sharedTop = Math.max(1, Math.ceil(Math.max(...plots.filter(plot => plot.kind === 'emission').map(peak)) / refPeak));
+  const boxes = [
+    [18, 278, 214, 99], [246, 62, 203, 100], [611, 12, 365, 102], [611, 133, 365, 102],
+    [611, 255, 365, 102], [611, 378, 365, 102], [238, 384, 215, 95]
+  ];
+  let svg = '<defs><pattern id="grid" width="21" height="21" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r=".75" fill="#476063"/></pattern></defs>';
+  svg += '<rect width="1000" height="500" fill="url(#grid)"/>';
+  const beam = (x, y, endX, endY, color) => line(x, y, endX, endY, color, 8) + line(x, y, endX, endY, '#eff2d9', 1);
+  svg += beam(77, 213, 504, 213, light ? '#b99045' : '#395052');
+  svg += beam(504, 213, 504, 75, light ? '#b99045' : '#395052');
+  svg += beam(515, 77, 515, 431, light ? '#428a85' : '#395052');
+  svg += '<path d="m388 208 9 5-9 5z m111-53 5-9 5 9z m11 135 5 9 5-9z" fill="#e1eddf"/>';
+  for (const connector of [
+    [94, 237, 94, 278], [359, 162, 359, 209], [539, 61, 611, 61], [539, 82, 611, 182],
+    [520, 274, 611, 306], [542, 433, 611, 433], [285, 216, 285, 381]
+  ]) {
+    svg += line(...connector, '#64807f', 1, '3 4');
+  }
+  svg += `
+    <rect x="32" y="194" width="55" height="38" rx="8" fill="#637a78" stroke="#c6d6c9"/>
+    <rect x="84" y="202" width="13" height="22" rx="3" fill="#f3cf86"/>
+    <path d="M245 186V241" stroke="${exciter ? '#88a9e3' : '#859695'}" stroke-width="7" ${exciter ? '' : 'stroke-dasharray="4 4"'}/>
+    <path d="M486 233L529 190" stroke="${mirror ? '#8dd0d2' : '#859695'}" stroke-width="7" ${mirror ? '' : 'stroke-dasharray="4 4"'}/>
+    <path d="M486 116L534 116L529 99L491 99Z" fill="#71888a" stroke="#d0dfd6"/>
+    <ellipse cx="510" cy="98" rx="17" ry="3" fill="#b9dae1"/>
+    <path d="M477 74H542" stroke="#8ab7c2" stroke-width="5"/>
+    <g fill="#9dd9ab"><ellipse cx="502" cy="67" rx="13" ry="5"/><ellipse cx="522" cy="67" rx="7" ry="4"/></g>
+    <path d="M483 334H544" stroke="${slot.optic ? '#89adcf' : '#859695'}" stroke-width="7" ${slot.optic ? '' : 'stroke-dasharray="4 4"'}/>
+    <rect x="486" y="425" width="58" height="31" rx="5" fill="#688182" stroke="#cee1d6"/>
+    <path d="M495 430H535" stroke="#a8e7cb" stroke-width="3"/>`;
+  svg += txt(23, 255, light?.name ?? 'Light off', 14);
+  svg += txt(188, 260, 'Excitation filter', 14) + txt(182, 275, exciter?.name ?? 'Undocumented', 10);
+  svg += txt(462, 43, 'Sample', 15) + txt(454, 135, 'Objective', 11);
+  svg += txt(416, 243, 'Dichroic', 14) + txt(416, 259, mirror?.name ?? 'Undocumented', 10);
+  svg += txt(380, 323, microscope().fixed ? 'Fixed emission filter' : 'Emission wheel', 14);
+  svg += txt(460, 353, filterName(slot), 10, '#c3d6d1', 'end');
+  svg += txt(454, 477, 'Imaging camera', 14);
+  boxes.forEach(([x, y, width, height], i) => {
+    svg += `<g class="mini" role="button" tabindex="0" data-plot="${i}" aria-label="Enlarge ${esc(plots[i].title)}">`;
+    svg += graph(plots[i], x, y, width, height) + '</g>';
+  });
+  $('bench').innerHTML = svg;
+}
+
+function draw() {
+  const hardware = microscope();
+  const acquisition = setup();
+  const light = byId(acquisition.lights, acquisition.light);
+  const slot = hardware.wheel.find(entry => entry.position === acquisition.filter);
+  const exciter = hardware.usesExcitationOptics ? db.exciter : null;
+  const mirror = hardware.usesExcitationOptics ? db.mirror : null;
+  const filter = emissionFilter(slot);
+  const members = db.reporters.filter(reporter => state.sample.includes(reporter.name));
+  if (!members.some(reporter => reporter.name === state.view)) state.view = 'mix';
+  const model = simulate(light, exciter, mirror, filter, members);
+  const shown = model.results.filter(result => state.view === 'mix' || result.reporter.name === state.view);
+
+  $('microscope').innerHTML = options(Object.entries(microscopes).map(([id, value]) => [id, value.name]), state.microscope);
+  $('channels').innerHTML = options([['', 'Manual setup'], ...acquisition.channels.map(channel => [channel.id, channel.name])],
+    acquisition.channel);
+  $('active-light').innerHTML = options(lightList(), acquisition.light);
+  $('emission-label').textContent = hardware.fixed ? 'Fixed emission filter' : 'Emission wheel';
+  $('emission-filter').innerHTML = options(filterList(), acquisition.filter);
+  $('emission-filter').disabled = !!hardware.fixed;
+  $('source-info').textContent = light ? [
+    light.slot && `Slot ${light.slot}`, `${light.nm} nm center`, light.width ? `${light.width} nm FWHM` : 'nominal line',
+    `${light.flux}× incident photon flux`
+  ].filter(Boolean).join(' · ') : 'Fluorescence illumination is off.';
+  $('setup-note').textContent = [hardware.note, light?.note].filter(Boolean).join(' ');
+
+  const focusedSample = document.activeElement?.dataset.reporter;
+  $('sample').innerHTML = db.reporters.map((reporter, index) =>
+    `<label class="check"><input type="checkbox" data-reporter="${index}"${state.sample.includes(reporter.name) ? ' checked' : ''}>${esc(reporter.name)}</label>`
+  ).join('');
+  if (focusedSample !== undefined) $('sample').querySelector(`[data-reporter="${focusedSample}"]`)?.focus();
+  $('view').innerHTML = options([['mix', 'Whole sample'], ...members.map(reporter => [reporter.name, reporter.name])], state.view);
+  $('scale').value = state.scale;
+  bench(model, shown, light, exciter, mirror, slot);
+  $('legend').innerHTML = shown.map(({reporter}) => swatch(reporter)).join('') || 'Sample is empty';
+  const scaleNote = state.scale === 'current' ?
+    'Each emission plot is scaled to its tallest visible peak. Reporter heights within a plot are comparable.' :
+    'All emission plots share the same scale. A value of 1 is the reference peak at the sample.';
+  $('scale-note').textContent = scaleNote + ' Select a spectrum to enlarge it.';
+
+  const known = model.results.filter(result => !result.unknown);
+  const missing = model.results.filter(result => result.unknown).map(result => result.reporter.name);
+  const total = sum(known.map(result => result.area));
+  $('total').textContent = missing.length && !known.length ? 'Whole-sample signal unknown' :
+    `${fmt(100 * total / refArea)} units · ${missing.length ? 'partial sample' : 'whole sample'}`;
+  $('rows').innerHTML = shown.map(result => {
+    const excitation = result.unknown ? 'Unknown' : pct(result.excitation);
+    const brightness = result.unknown ? 'Unknown' : fmt(100 * result.area / refArea);
+    const share = result.unknown || !total ? '—' : pct(result.area / total);
+    return `<tr><th scope="row">${swatch(result.reporter)}</th><td>${esc(excitation)}</td><td>${esc(pct(result.efficiency))}</td><td>${esc(brightness)}</td><td>${esc(share)}</td></tr>`;
+  }).join('') || '<tr><td colspan="5">Select a reporter to estimate the camera signal.</td></tr>';
+  $('coverage').textContent = missing.length ?
+    `Incomplete excitation coverage for ${missing.join(', ')}. The total and signal shares use reporters with sufficient coverage.` : '';
+  $('refs').replaceChildren(...[
+    exciter, mirror, ...hardware.wheel.map(emissionFilter), ...members
+  ].filter(Boolean).flatMap(optic => [
+    referenceLink(optic.url, optic.name), referenceLink(optic.spectrumUrl, `${optic.name} · FPbase curve`)
+  ]).filter(Boolean));
+}
+
+function referenceLink(url, name) {
+  if (typeof url !== 'string' || !/^https?:\/\//i.test(url)) return null;
+  const link = document.createElement('a');
+  link.href = url;
+  link.target = '_blank';
+  link.rel = 'noopener noreferrer';
+  link.textContent = name;
+  return link;
+}
+
+function manual(field, value) {
+  Object.assign(setup(), {[field]: value, channel: ''});
+  draw();
+}
+
+$('microscope').onchange = event => {
+  state.microscope = event.target.value;
+  draw();
+};
+$('active-light').onchange = event => manual('light', event.target.value);
+$('emission-filter').onchange = event => manual('filter', Number(event.target.value));
+$('channels').onchange = event => {
+  const acquisition = setup();
+  acquisition.channel = event.target.value;
+  const channel = byId(acquisition.channels, acquisition.channel);
+  if (channel) {
+    acquisition.light = channel.light;
+    acquisition.filter = channel.filter;
+  }
+  draw();
+};
+$('sample').onchange = event => {
+  const reporter = db.reporters[Number(event.target.dataset.reporter)];
+  state.sample = state.sample.filter(name => name !== reporter.name);
+  if (event.target.checked) state.sample.push(reporter.name);
+  draw();
+};
+$('view').onchange = event => {
+  state.view = event.target.value;
+  draw();
+};
+$('scale').onchange = event => {
+  state.scale = event.target.value;
+  draw();
+};
+
+function modal(title, html) {
+  $('modal-title').textContent = title;
+  $('modal-body').innerHTML = html;
+  if (!$('modal').open) $('modal').showModal();
+}
+
+function enlarge(index) {
+  const plot = plots[index];
+  const description = {
+    excitation: 'Excitation relative to each reporter’s own maximum. The dotted line marks the source center.',
+    source: 'Photon spectral density relative to the incident peak.',
+    emission: $('scale-note').textContent.replace(' Select a spectrum to enlarge it.', '')
+  };
+  const legend = plot.kind === 'source' ? '' : `<div class="legend-items">${$('legend').innerHTML}</div>`;
+  modal(plot.title, `<svg class="expanded" viewBox="0 0 620 240" aria-label="${esc(plot.title)}">${graph(plot, 0, 0, 620, 240, true)}</svg>
+    <p>${esc(description[plot.kind])}</p>${legend}`);
+}
+$('bench').onclick = event => {
+  const plot = event.target.closest('[data-plot]');
+  if (plot) enlarge(Number(plot.dataset.plot));
+};
+$('bench').onkeydown = event => {
+  const plot = event.target.closest('[data-plot]');
+  if (plot && (event.key === 'Enter' || event.key === ' ')) {
+    event.preventDefault();
+    enlarge(Number(plot.dataset.plot));
+  }
+};
+
+function editor(kind, id) {
+  const acquisition = setup();
+  const isLight = kind === 'lights';
+  const items = acquisition[kind];
+  const item = byId(items, id);
+  const singular = isLight ? 'light' : 'channel';
+  const pick = options([['', `Add new ${singular}`], ...items.map(entry => [entry.id, entry.name])], item?.id ?? '');
+  let fields = `<label>Name<input name="name" maxlength="60" required value="${esc(item?.name ?? '')}"></label>`;
+  if (isLight) {
+    fields += `<div class="controls">
+      <label>Center (nm)<input name="center" type="number" min="${minWavelength}" max="${maxWavelength}" step="1" value="${esc(item?.nm ?? 445)}" required></label>
+      <label>FWHM (nm)<input name="width" type="number" min="0" max="150" step="any" value="${esc(item?.width ?? 0)}" required></label>
+      <label>Photon flux ×<input name="flux" type="number" min="0.001" max="1000" step="any" value="${esc(item?.flux ?? 1)}" required></label>
+      </div><small>Use 0 nm FWHM for a line source. Flux is relative to the reference source.</small>`;
+  } else {
+    fields += `<label>Source<select name="light" required>${options(lightList().slice(1), item?.light ?? acquisition.light)}</select></label>
+      <label>Emission filter<select name="filter">${options(filterList(), item?.filter ?? acquisition.filter)}</select></label>`;
+  }
+  modal(`Manage ${kind} · ${microscope().name}`, `
+    <label>Edit or add<select id="which">${pick}</select></label>
+    <form id="edit-form">${fields}
+      <p role="status" id="form-error"></p>
+      <div class="actions">
+        ${item ? `<button type="button" id="remove">Remove ${singular}</button>` : ''}
+        <button class="solid">Save ${singular}</button>
+      </div>
+    </form>`);
+  $('which').onchange = event => editor(kind, event.target.value);
+  if (item) {
+    $('remove').onclick = () => {
+      const linked = isLight ? acquisition.channels.filter(channel => channel.light === id) : [];
+      if (linked.length) {
+        $('form-error').textContent = `Reassign or remove the channels using this light first: ${linked.map(channel => channel.name).join(', ')}.`;
+        return;
+      }
+      acquisition[kind] = items.filter(entry => entry.id !== id);
+      if (!isLight && acquisition.channel === id) acquisition.channel = '';
+      if (isLight && acquisition.light === id) {
+        acquisition.light = 'off';
+        acquisition.channel = '';
+      }
+      draw();
+      editor(kind, '');
+    };
+  }
+  $('edit-form').onsubmit = event => {
+    event.preventDefault();
+    const data = new FormData(event.currentTarget);
+    const name = data.get('name').trim();
+    if (!name) {
+      $('form-error').textContent = 'Enter a name.';
+      return;
+    }
+    const record = {id: item?.id ?? `${kind}-${Date.now()}`, name};
+    if (isLight) {
+      Object.assign(record, {nm: Number(data.get('center')), width: Number(data.get('width')), flux: Number(data.get('flux'))});
+      Object.assign(acquisition, {light: record.id, channel: ''});
+    } else {
+      Object.assign(record, {light: data.get('light'), filter: Number(data.get('filter'))});
+      Object.assign(acquisition, {light: record.light, filter: record.filter, channel: record.id});
+    }
+    if (item) Object.assign(item, record);
+    else items.push(record);
+    draw();
+    $('modal').close();
+  };
+}
+
+$('edit-lights').onclick = () => editor('lights', setup().light);
+$('edit-channels').onclick = () => editor('channels', setup().channel);
+
+function readSpectrum(csv) {
+  const rows = csv.trim().split(/\r?\n/);
+  const cells = row => row.split(',').map(value => value.trim().replaceAll('"', ''));
+  const headers = cells(rows.shift().toLowerCase().replace(/^\uFEFF/, ''));
+  const wave = headers.findIndex(header => /^(wavelength|nm)/.test(header));
+  const ex = headers.findIndex(header => /(^|\s)(ex|excitation)$/.test(header));
+  const em = headers.findIndex(header => /(^|\s)(em|emission)$/.test(header));
+  if (Math.min(wave, ex, em) < 0) {
+    throw Error('Use wavelength, ex and em headers, or a single-reporter FPbase spectra CSV.');
+  }
+  const points = [new Map(), new Map()];
+  for (const row of rows) {
+    const values = cells(row);
+    const wavelength = Number(values[wave]);
+    if (!Number.isFinite(wavelength) || wavelength < 150 || wavelength > 3000) continue;
+    [ex, em].forEach((column, i) => {
+      const value = Number(values[column]);
+      if (values[column] && Number.isFinite(value) && value >= 0) points[i].set(wavelength, value);
+    });
+  }
+  return points.map(samples => {
+    const sorted = [...samples].sort(([first], [second]) => first - second);
+    let peak = 0;
+    for (const value of samples.values()) peak = Math.max(peak, value);
+    if (sorted.length < 2 || !peak) throw Error('Each curve needs two wavelength samples and a positive peak.');
+    const start = Math.ceil(sorted[0][0]);
+    const end = Math.floor(sorted.at(-1)[0]);
+    const values = [];
+    let i = 1;
+    for (let wavelength = start; wavelength <= end; wavelength++) {
+      while (sorted[i][0] < wavelength) i++;
+      const [left, first] = sorted[i - 1];
+      const [right, second] = sorted[i];
+      values.push((first + (second - first) * (wavelength - left) / (right - left)) / peak);
+    }
+    if (!values.some(value => value > 0)) throw Error('Each curve needs positive data on the 1 nm sampling grid.');
+    return {start, values};
+  });
+}
+
+$('add-reporter').onclick = () => {
+  modal('Import a dye or reporter', `
+    <form id="import-form">
+      <label>Name<input name="name" required maxlength="60"></label>
+      <label>Excitation and emission CSV<input name="file" type="file" accept=".csv,text/csv" required></label>
+      <small>Use a single-reporter FPbase CSV or columns wavelength, ex, em. Blank cells mark missing tails.</small>
+      <div class="controls">
+        <label>Extinction coefficient (M⁻¹ cm⁻¹)<input name="ec" type="number" min="1" max="1000000" required></label>
+        <label>Quantum yield<input name="qy" type="number" min="0.0001" max="1" step="any" required></label>
+        <label>Line color<input name="color" type="color" value="#f0aa69"></label>
+      </div>
+      <p id="form-error" role="status"></p>
+      <div class="actions"><button class="solid">Add to sample</button></div>
+    </form>`);
+  $('import-form').onsubmit = async event => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const data = new FormData(form);
+    const button = form.querySelector('button');
+    const error = $('form-error');
+    button.disabled = true;
+    try {
+      const file = data.get('file');
+      if (file.size > 5e6) throw Error('Choose a CSV smaller than 5 MB.');
+      const [ex, em] = readSpectrum(await file.text());
+      if (!form.isConnected || !$('modal').open) return;
+      const name = data.get('name').trim();
+      const normalized = name.toLowerCase();
+      if (!name || normalized === 'mix' || db.reporters.some(reporter => reporter.name.toLowerCase() === normalized)) {
+        throw Error('Choose a unique reporter name.');
+      }
+      db.reporters.push({name, color: data.get('color'), ec: Number(data.get('ec')), qy: Number(data.get('qy')), ex, em});
+      state.sample.push(name);
+      draw();
+      $('modal').close();
+    } catch (reason) {
+      error.textContent = reason.message;
+    } finally {
+      button.disabled = false;
+    }
+  };
+};
+
+const workbenchVersion = 1;
+const maxLinkPayload = 1_000_000;
+const maxSetupBytes = 8 * 1024 * 1024;
+const embeddedBundle = JSON.parse($('workbench-data').textContent);
+const exportPage = document.documentElement.cloneNode(true);
+
+function downloadPage(data, filename) {
+  const page = exportPage.cloneNode(true);
+  page.querySelector('#workbench-data').textContent = JSON.stringify(data).replaceAll('<', '\\u003c');
+  const blob = new Blob(['<!doctype html>\n', page.outerHTML], {type: 'text/html'});
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
+
+$('export').onclick = () => downloadPage(bundle, 'fluorescence-workbench.html');
+
+async function encodePayload(data) {
+  const blob = new Blob([JSON.stringify(data)]);
+  if (blob.size > maxSetupBytes) throw Error('This setup is too large for a URL. Download the configured HTML to share it.');
+  const stream = blob.stream().pipeThrough(new CompressionStream('gzip'));
+  const bytes = new Uint8Array(await new Response(stream).arrayBuffer());
+  let binary = '';
+  for (let offset = 0; offset < bytes.length; offset += 32768) {
+    binary += String.fromCharCode(...bytes.subarray(offset, offset + 32768));
+  }
+  const payload = btoa(binary).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '');
+  if (payload.length > maxLinkPayload) throw Error('This setup is too large for a URL. Download the configured HTML to share it.');
+  return payload;
+}
+
+async function decodePayload(payload) {
+  if (!payload || payload.length > maxLinkPayload || !/^[A-Za-z0-9_-]+$/.test(payload)) {
+    throw Error('The setup link is incomplete or invalid.');
+  }
+  const binary = atob(payload.replaceAll('-', '+').replaceAll('_', '/'));
+  const bytes = Uint8Array.from(binary, char => char.charCodeAt(0));
+  const reader = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip')).getReader();
+  const decoder = new TextDecoder('utf-8', {fatal: true});
+  let text = '';
+  let size = 0;
+  try {
+    while (true) {
+      const {value, done} = await reader.read();
+      if (done) return JSON.parse(text + decoder.decode());
+      size += value.byteLength;
+      if (size > maxSetupBytes) {
+        await reader.cancel();
+        throw Error('The setup in this link is too large.');
+      }
+      text += decoder.decode(value, {stream: true});
+    }
+  } finally {
+    reader.releaseLock();
+  }
+}
+
+$('share').onclick = () => {
+  const currentUrl = new URL(location.href);
+  currentUrl.hash = '';
+  currentUrl.search = '';
+  const defaultUrl = /^https?:$/.test(currentUrl.protocol) ? currentUrl.href : '';
+  modal('Share setup', `
+    <p>Share a link containing all presets, spectra and current edits. Anyone with the full link can read the setup.</p>
+    <form id="share-form">
+      <label>Viewer URL<input name="viewer" type="url" required value="${esc(defaultUrl)}" placeholder="https://username.github.io/your-viewer/"></label>
+      <div class="actions">
+        <button id="blank-viewer" type="button">Download blank viewer</button>
+        <button class="solid">Create link</button>
+      </div>
+      <div id="share-result" class="actions" hidden>
+        <label style="width: 100%">Setup link<textarea id="share-url" class="share-url" readonly spellcheck="false"></textarea></label>
+        <button id="copy-share" type="button">Copy link</button>
+      </div>
+      <p class="fine" id="share-status" role="status">Publish the blank viewer as index.html to get a viewer URL.</p>
+    </form>`);
+  const form = $('share-form');
+  const result = $('share-result');
+  const output = $('share-url');
+  const status = $('share-status');
+  const submit = form.querySelector('button.solid');
+  $('blank-viewer').onclick = () => downloadPage(null, 'index.html');
+  form.onsubmit = async event => {
+    event.preventDefault();
+    result.hidden = true;
+    submit.disabled = true;
+    status.textContent = 'Encoding setup…';
+    try {
+      const viewer = new URL(new FormData(form).get('viewer'));
+      if (!/^https?:$/.test(viewer.protocol)) throw Error('Enter an HTTP or HTTPS viewer URL.');
+      viewer.hash = 'payload=' + await encodePayload(bundle);
+      output.value = viewer.href;
+      result.hidden = false;
+      status.textContent = `${viewer.href.length.toLocaleString()} characters. Use the complete link when sharing.`;
+      output.focus();
+      output.select();
+    } catch (error) {
+      status.textContent = error.message;
+    } finally {
+      submit.disabled = false;
+    }
+  };
+  $('copy-share').onclick = async () => {
+    try {
+      await navigator.clipboard.writeText(output.value);
+      status.textContent = 'Setup link copied.';
+    } catch {
+      output.focus();
+      output.select();
+      status.textContent = 'Setup link selected. Copy it using your browser or keyboard.';
+    }
+  };
+};
+
+function configure(data) {
+  if (data.version !== workbenchVersion) throw Error('This viewer cannot open that setup version.');
+  const validCurve = curve => Number.isInteger(curve?.start) && Array.isArray(curve.values) &&
+    curve.values.length > 0 && curve.values.every(value => Number.isFinite(value) && value >= 0);
+  const validLight = light => Number.isFinite(light?.nm) && light.nm >= minWavelength && light.nm <= maxWavelength &&
+    Number.isFinite(light.width) && light.width >= 0 && Number.isFinite(light.flux) && light.flux > 0;
+  const {dataset, configuration, reference, microscopes: presets} = data;
+  if (!Array.isArray(dataset?.reporters) || !dataset.filters || !presets ||
+      !Array.isArray(configuration?.sample) || !configuration.setups ||
+      !Object.hasOwn(presets, configuration.microscope)) {
+    throw Error('The setup is missing microscope or spectral data.');
+  }
+  for (const reporter of dataset.reporters) {
+    if (!validCurve(reporter.ex) || !validCurve(reporter.em) || !reporter.em.values.some(value => value > 0) ||
+        !Number.isFinite(reporter.ec) || !Number.isFinite(reporter.qy)) {
+      throw Error('The setup contains an invalid reporter spectrum.');
+    }
+  }
+  const optics = [...Object.values(dataset.filters), dataset.exciter, dataset.mirror].filter(Boolean);
+  if (!optics.every(optic => validCurve(optic.t))) throw Error('The setup contains an invalid filter spectrum.');
+  for (const [id, preset] of Object.entries(presets)) {
+    const wheel = preset.wheel;
+    if (!Array.isArray(wheel) || !wheel.every(slot => slot.optic === null || Object.hasOwn(dataset.filters, slot.optic))) {
+      throw Error('The setup contains an invalid emission wheel.');
+    }
+    for (const acquisition of [preset.defaults, configuration.setups[id] ?? preset.defaults]) {
+      if (!Array.isArray(acquisition?.lights) || !acquisition.lights.every(validLight) ||
+          !Array.isArray(acquisition.channels) || !wheel.some(slot => slot.position === acquisition.filter) ||
+          !acquisition.channels.every(channel => wheel.some(slot => slot.position === channel.filter))) {
+        throw Error('The setup contains an invalid acquisition configuration.');
+      }
+    }
+  }
+  const referenceReporter = dataset.reporters.find(reporter => reporter.name === reference?.reporter);
+  if (!referenceReporter || !validLight(reference.light) || !Object.hasOwn(dataset.filters, reference.filter)) {
+    throw Error('The setup is missing its brightness reference.');
+  }
+  const model = simulate(reference.light, dataset.exciter, dataset.mirror, dataset.filters[reference.filter], [referenceReporter]);
+  const result = model.results[0];
+  const peak = Math.max(...result.emission);
+  if (!(peak > 0 && Number.isFinite(peak) && result.area > 0 && Number.isFinite(result.area))) {
+    throw Error('The brightness reference has no detected signal.');
+  }
+
+  bundle = data;
+  db = dataset;
+  state = configuration;
+  microscopes = presets;
+  Object.setPrototypeOf(state.setups, null);
+  refPeak = peak;
+  refArea = result.area;
+  $('reference-info').textContent = `100 brightness units = ${reference.description ?? reference.reporter}`;
+  draw();
+}
+
+let loadId = 0;
+async function loadWorkbench() {
+  const id = ++loadId;
+  const payload = new URLSearchParams(location.hash.slice(1)).get('payload');
+  const status = $('load-status');
+  $('workbench').hidden = true;
+  $('workbench-actions').hidden = true;
+  if ($('modal').open) $('modal').close();
+  status.hidden = false;
+  status.textContent = payload !== null ? 'Opening shared setup…' : 'Open a shared setup link to view its optics and spectra.';
+  try {
+    const data = payload === null ? structuredClone(embeddedBundle) : await decodePayload(payload);
+    if (id !== loadId) return;
+    if (!data && payload === null) return;
+    configure(data);
+    status.hidden = true;
+    $('workbench').hidden = false;
+    $('workbench-actions').hidden = false;
+  } catch (error) {
+    if (id !== loadId) return;
+    status.textContent = payload === null ? error.message :
+      'Unable to open the setup. Check that you have the full link and a current viewer.';
+  }
+}
+window.addEventListener('hashchange', loadWorkbench);
+loadWorkbench();
+</script></body></html>
