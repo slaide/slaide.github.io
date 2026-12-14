@@ -228,6 +228,7 @@
       <span id="total" aria-live="polite"></span>
     </div>
     <p class="fine" id="reference-info"></p>
+    <p class="fine" id="photophysics-note" aria-live="polite"></p>
     <div class="scroll" tabindex="0" role="region" aria-label="Camera signal by reporter">
       <table>
         <thead><tr>
@@ -245,7 +246,7 @@
       <summary>Spectral data and model assumptions</summary>
       <div id="refs" class="references"></div>
       <p class="fine">Effective excitation is the photon-weighted response relative to a reporter’s own excitation peak. Each LED starts as a nominal line. Set its full width at half maximum (FWHM) to model a Gaussian. Flux is relative incident photon flux integrated over wavelength.</p>
-      <p class="fine">The model uses dichroic reflectance ≈ 1 − transmission, equal mature-reporter concentrations and flat camera quantum efficiency. It estimates reporter fluorescence and bleed-through. Direct illumination leakage, scatter, autofluorescence and excitation-dependent emission are outside the model.</p>
+      <p class="fine">The model uses dichroic reflectance ≈ 1 − transmission, equal mature-reporter concentrations and flat camera quantum efficiency. Brightness scales with extinction coefficient × quantum yield. When a reporter in the sample, or the reference, lacks one of them, that value is set to 1 for every reporter. It estimates reporter fluorescence and bleed-through. Direct illumination leakage, scatter, autofluorescence and excitation-dependent emission are outside the model.</p>
       <p class="fine">Emission curves are normalized by their reported area. Plots and detected signal cover 350–850 nm. Unmeasured emission tails are omitted. The model omits light outside a known optic’s tabulated range. Incomplete excitation coverage is flagged in the signal table.</p>
     </details>
   </section>
@@ -324,7 +325,39 @@ function profile(light) {
   return values.map(value => light.flux * value / total);
 }
 
-function simulate(light, exciter, mirror, filter, reporters) {
+// A reporter may lack its extinction coefficient or quantum yield (null). Its brightness then cannot be
+// compared with the others, so that quantity is set to 1 for every reporter in the comparison.
+const photophysicsFallback = reporters => ({
+  ec: reporters.some(reporter => reporter.ec === null),
+  qy: reporters.some(reporter => reporter.qy === null)
+});
+
+function photophysicsNote(reporters, fallback) {
+  const missing = reporter => [
+    reporter.ec === null && 'extinction coefficient', reporter.qy === null && 'quantum yield'
+  ].filter(Boolean).join(' or ');
+  const groups = Map.groupBy(reporters.filter(missing), missing);
+  if (!groups.size) return '';
+  const sentences = [...groups].map(([what, group]) =>
+    `${new Intl.ListFormat('en').format(group.map(reporter => reporter.name))} ${group.length > 1 ? 'have' : 'has'} no ${what}.`);
+  const assumed = fallback.ec && fallback.qy ? 'an extinction coefficient and quantum yield' :
+    fallback.ec ? 'an extinction coefficient' : 'a quantum yield';
+  return `${sentences.join(' ')} Brightness treats every reporter, including the reference, as having ${assumed} of 1.`;
+}
+
+const referenceReporter = (reference, dataset) =>
+  reference ? dataset.reporters.find(reporter => reporter.name === reference.reporter) : null;
+
+// Detected peak and area of the brightness reference, which define 1 on the shared emission scale and 100 units.
+function referenceScale(reference, dataset, fallback) {
+  if (!reference) return {peak: 1, area: 100};
+  const reporter = referenceReporter(reference, dataset);
+  const filter = dataset.filters[reference.filter];
+  const [result] = simulate(reference.light, dataset.exciter, dataset.mirror, filter, [reporter], fallback).results;
+  return {peak: Math.max(...result.emission), area: result.area};
+}
+
+function simulate(light, exciter, mirror, filter, reporters, fallback = photophysicsFallback(reporters)) {
   const incident = profile(light);
   const clean = axis.map((wavelength, i) => incident[i] * transmission(exciter, wavelength));
   const delivered = axis.map((wavelength, i) => {
@@ -346,7 +379,7 @@ function simulate(light, exciter, mirror, filter, reporters) {
       }
     });
     const emissionArea = sum(reporter.em.values);
-    const brightness = drive * reporter.ec * reporter.qy;
+    const brightness = drive * (fallback.ec ? 1 : reporter.ec) * (fallback.qy ? 1 : reporter.qy);
     const emissionShape = axis.map(wavelength => (at(reporter.em, wavelength) ?? 0) / emissionArea);
     const detectedShape = emissionShape.map((value, i) => value * returnPath[i] * detection[i]);
     const efficiency = sum(detectedShape);
@@ -562,7 +595,10 @@ function draw() {
   const filter = emissionFilter(slot);
   const members = reportersIn(state.sample);
   if (!members.some(reporter => reporter.name === state.view)) state.view = 'mix';
-  const model = simulate(light, exciter, mirror, filter, members);
+  const compared = [...new Set([...members, referenceReporter(bundle.reference, db)].filter(Boolean))];
+  const fallback = photophysicsFallback(compared);
+  ({peak: refPeak, area: refArea} = referenceScale(bundle.reference, db, fallback));
+  const model = simulate(light, exciter, mirror, filter, members, fallback);
   const shown = model.results.filter(result => state.view === 'mix' || result.reporter.name === state.view);
 
   $('microscope').innerHTML = options(Object.entries(microscopes).map(([id, value]) => [id, value.name]), state.microscope);
@@ -613,6 +649,7 @@ function draw() {
     const share = result.unknown || !total ? '—' : pct(result.area / total);
     return `<tr><th scope="row">${swatch(result.reporter)}</th><td>${esc(excitation)}</td><td>${esc(pct(result.efficiency))}</td><td>${esc(brightness)}</td><td>${esc(share)}</td></tr>`;
   }).join('') || '<tr><td colspan="5">Select a reporter to estimate the camera signal.</td></tr>';
+  $('photophysics-note').textContent = photophysicsNote(compared, fallback);
   $('coverage').textContent = missing.length ?
     `Incomplete excitation coverage for ${missing.join(', ')}. The total and signal shares use reporters with sufficient coverage.` : '';
   $('refs').replaceChildren(...[
@@ -1059,10 +1096,10 @@ $('add-reporter').onclick = () => {
     <form id="import-form">
       <label>Name<input name="name" required maxlength="60"></label>
       <label>Excitation and emission CSV<input name="file" type="file" accept=".csv,text/csv" required></label>
-      <small>Use a single-reporter FPbase CSV or columns wavelength, ex, em. Blank cells mark missing tails.</small>
+      <small>Use a single-reporter FPbase CSV or columns wavelength, ex, em. Blank cells mark missing tails. Leave the extinction coefficient or quantum yield empty if it is unknown.</small>
       <div class="controls">
-        <label>Extinction coefficient (M⁻¹ cm⁻¹)<input name="ec" type="number" min="1" max="1000000" required></label>
-        <label>Quantum yield<input name="qy" type="number" min="0.0001" max="1" step="any" required></label>
+        <label>Extinction coefficient (M⁻¹ cm⁻¹)<input name="ec" type="number" min="1" max="1000000" placeholder="Unknown"></label>
+        <label>Quantum yield<input name="qy" type="number" min="0.0001" max="1" step="any" placeholder="Unknown"></label>
         <label>Line color<input name="color" type="color" value="#f0aa69"></label>
       </div>
       <p id="form-error" role="status"></p>
@@ -1085,7 +1122,8 @@ $('add-reporter').onclick = () => {
       if (!name || normalized === 'mix' || db.reporters.some(reporter => reporter.name.toLowerCase() === normalized)) {
         throw Error('Choose a unique reporter name.');
       }
-      db.reporters.push({name, color: data.get('color'), ec: Number(data.get('ec')), qy: Number(data.get('qy')), ex, em});
+      const optional = field => data.get(field) === '' ? null : Number(data.get(field));
+      db.reporters.push({name, color: data.get('color'), ec: optional('ec'), qy: optional('qy'), ex, em});
       state.dyeSet = '';
       state.sample.push(name);
       draw();
@@ -1267,7 +1305,7 @@ function configure(data) {
   }
   for (const reporter of dataset.reporters) {
     if (!validCurve(reporter.ex) || !validCurve(reporter.em) || !reporter.em.values.some(value => value > 0) ||
-        !Number.isFinite(reporter.ec) || !Number.isFinite(reporter.qy)) {
+        ![reporter.ec, reporter.qy].every(value => value === null || (Number.isFinite(value) && value > 0))) {
       throw Error('The setup contains an invalid reporter spectrum.');
     }
   }
@@ -1298,19 +1336,14 @@ function configure(data) {
       }
     }
   }
-  refPeak = 1;
-  refArea = 100;
   let referenceInfo = 'Brightness is reported in relative units based on the entered photon flux and reporter properties.';
   if (reference) {
     const reporter = dataset.reporters.find(candidate => candidate.name === reference.reporter);
     if (!reporter || !validLight(reference.light) || !Object.hasOwn(dataset.filters, reference.filter)) {
       throw Error('The setup is missing its brightness reference.');
     }
-    const model = simulate(reference.light, dataset.exciter, dataset.mirror, dataset.filters[reference.filter], [reporter]);
-    const result = model.results[0];
-    refPeak = Math.max(...result.emission);
-    refArea = result.area;
-    if (!(refPeak > 0 && Number.isFinite(refPeak) && refArea > 0 && Number.isFinite(refArea))) {
+    const {peak, area} = referenceScale(reference, dataset, photophysicsFallback([reporter]));
+    if (!(peak > 0 && Number.isFinite(peak) && area > 0 && Number.isFinite(area))) {
       throw Error('The brightness reference has no detected signal.');
     }
     referenceInfo = `100 brightness units = ${reference.description ?? reference.reporter}`;
