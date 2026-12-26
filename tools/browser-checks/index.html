@@ -35,7 +35,7 @@
       <div>
         <h1>Image formats</h1>
         <p id="summary" role="status">Loading test images…</p>
-        <p>Open a row to inspect the files and compare each result with its reference.</p>
+        <p>Open a row for test instructions, sample files and format documentation.</p>
       </div>
       <a class="teaser" href="#compare">
         <img src="examples/photo-small.jpg" alt="Kingfisher photograph" width="100" height="100">
@@ -89,7 +89,8 @@
     <aside><strong>More image tests</strong>
       <a href="https://browserimages.com/browsertest/">BrowserImages</a>
       <a href="https://jpegxl.info/resources/jpeg-xl-test-page.html">JPEG XL test page</a>
-      <a href="https://www.w3.org/TR/png-3/">PNG specification</a>
+      <a href="https://www.libpng.org/pub/png/pngsuite.html">PNG Suite</a>
+      <a href="https://developer.mozilla.org/en-US/docs/Web/Media/Guides/Formats/Image_types">MDN image format guide</a>
     </aside>
   </section>
 
@@ -97,6 +98,7 @@
     <h2>Compare images</h2>
     <p>Look at the feather detail in the photo, then try the illustration for sharp edges and transparency.
       Open either image to see it at full size.</p>
+    <p class="disclosure">The kingfisher photograph and clip art are both AI-generated.</p>
     <div class="filters choices">
       <label>Subject
         <select id="motif"><option value="photo">Photograph</option><option value="art">Clip art</option></select>
@@ -137,39 +139,86 @@
       <figure><img src="images/srgb.png" width="192" height="96" alt="Eight sRGB colour patches"><figcaption>sRGB reference</figcaption></figure>
       <figure><img src="images/profile.png" width="192" height="96" alt="Display P3 version of the patches"><figcaption>Display P3 · ICC</figcaption></figure>
     </div>
-    <div class="colour-row">
-      <div>
-        <h3>Wide gamut</h3>
-        <p>Look for a faint diamond on the right. Both reds clip to the same sRGB red.
-          The guide exaggerates the difference. A visible shape alone cannot verify accurate colour management.</p>
+    <div class="colour-panel" id="gamut">
+      <h3>Can you see the diamond?</h3>
+      <p>The live image uses two Display P3 reds that clip to the same sRGB red.
+        Look for the diamond shown in the simulation. Its colours approximate the contrast on an sRGB screen.</p>
+      <div class="diamonds">
+        <figure>
+          <img id="p3-clipped" src="images/diamond-clipped.png" width="192" height="64" alt="Uniform red with no visible shape">
+          <figcaption>Clipped to sRGB</figcaption>
+        </figure>
+        <figure>
+          <img id="p3-expected" src="images/diamond-guide.png" width="192" height="64" alt="An orange-red diamond in the centre of a red rectangle">
+          <figcaption>P3 contrast · simulated</figcaption>
+        </figure>
+        <figure>
+          <img id="p3-live" src="images/diamond.png" width="192" height="64" alt="Live Display P3 test with a central diamond">
+          <figcaption>Your browser · Display P3</figcaption>
+        </figure>
       </div>
-      <figure><img src="images/diamond-guide.png" width="192" height="64" alt="Orange diamond on red"><figcaption>Shape guide</figcaption></figure>
-      <figure><img src="images/diamond.png" width="192" height="64" alt="Two reds outside sRGB"><figcaption>Display P3 · ICC</figcaption></figure>
+      <p class="fine">A browser that ignores the ICC profile may also show a diamond. Check the ICC conversion above before drawing conclusions.</p>
+      <div class="resources">
+        <a href="https://www.w3.org/TR/css-color-4/#predefined-display-p3">Display P3 primaries</a>
+        <a href="https://www.color.org/iccprofile/">ICC profiles</a>
+        <a href="images/diamond.png">Open P3 sample</a>
+      </div>
     </div>
-    <div class="colour-row">
-      <div>
+
+    <div class="colour-panel" id="highlights">
+      <div class="toolbar">
         <h3>HDR highlights</h3>
-        <p>Six steps rise from 25 through 80, 203, 400 and 650 to 1,000 nits on the target display.
-          The guide scales them into SDR. Look for separation above the third step.
-          Tone mapping can preserve steps even on an SDR screen.</p>
+        <label>Test file <select id="hdr-format" aria-label="HDR test image"></select></label>
       </div>
-      <figure><img src="images/ladder.png" width="192" height="64" alt="Six steps from dark to light"><figcaption>SDR guide</figcaption></figure>
-      <figure><img id="hdr-image" src="images/pq.png" width="192" height="64" alt="HDR steps">
-        <figcaption><select id="hdr-format" aria-label="HDR test image"></select></figcaption>
-      </figure>
+      <p>Compare the two halves of each strip. They start with the same three steps. The left stays at reference white
+        from step three onward. The right adds three brighter highlights. The sRGB guide scales both halves together so you can see the difference on an SDR screen.</p>
+      <div class="strips">
+        <div class="strip-head"><strong>SDR · sRGB white</strong><strong>HDR · full range</strong></div>
+        <div class="levels" aria-label="Target brightness in nits">
+          <span>25</span><span>80</span><span>203</span><span>203</span><span>203</span><span>203</span>
+          <span>25</span><span>80</span><span>203</span><span>400</span><span>650</span><span>1000</span>
+        </div>
+        <figure>
+          <figcaption>Expected contrast <span>Simulated in sRGB</span></figcaption>
+          <div class="strip"><img id="hdr-guide" src="images/ladder.png" width="384" height="64"
+            alt="SDR stops at middle grey while the HDR steps continue to bright white"></div>
+        </figure>
+        <figure>
+          <figcaption>Your browser <a id="hdr-open" href="images/pq.png">Open test image</a></figcaption>
+          <div class="strip"><img id="hdr-image" src="images/pq.png" width="384" height="64"
+            alt="Live HDR image with the same SDR and HDR targets"></div>
+          <p id="hdr-error" role="status" hidden>This browser could not display the selected image.</p>
+        </figure>
+        <p>Targets in nits · 203 is reference white</p>
+      </div>
+      <p id="hdr-info" aria-live="polite"></p>
+      <details class="notes">
+        <summary>Why does white look grey in the guide?</summary>
+        <p>Each test file encodes both halves in the same HDR format, including the SDR reference.
+          For the guide we scale the whole pair together in linear light.
+          The 1,000-nit patch becomes sRGB white, so the 203-nit patch has about a fifth of its luminance.</p>
+        <p>Compare the steps within each image. The guide shows relative brightness and cannot measure the display’s peak.
+          Tone mapping can preserve all the steps on an SDR screen.</p>
+      </details>
+      <div class="resources">
+        <a href="https://www.itu.int/rec/R-REC-BT.2100/en">PQ and HLG · BT.2100</a>
+        <a href="https://developer.android.com/media/platform/hdr-image-format">Gain map rendering</a>
+        <a href="https://www.w3.org/TR/css-color-hdr/">CSS Color HDR</a>
+      </div>
     </div>
     <aside><strong>More display tests</strong>
       <a href="https://www.color.org/version4html/">ICC v4</a>
       <a href="https://www.wide-gamut.com/test/">Wide Gamut</a>
       <a href="https://jpegxl.info/resources/hdr-test-page.html">HDR test page</a>
-      <a href="https://www.w3.org/TR/css-color-hdr/">CSS Color HDR</a>
     </aside>
   </section>
 
   <section id="apis">
     <h2>Web APIs</h2>
-    <p>Checks labelled “Exposed” only look for the interface. WebGL checks a pixel and WebGPU requests an adapter. Browser settings and the page origin can affect results.
-      No device chooser or permission prompt is opened.</p>
+    <p>Follow an API name for documentation. A tick means the check passed. For codec lists, at least one format passed.
+      “Methods” lists the functions this page can see. We never open a device chooser or ask for permission.</p>
+    <p class="fine"><span id="api-context"></span> · Browser settings and page permissions can change these results.</p>
+    <div class="resources" id="api-links"></div>
     <div id="api-list"></div>
     <aside><strong>More API tests</strong>
       <a href="https://webglreport.com/">WebGL Report</a>

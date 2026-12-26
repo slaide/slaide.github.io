@@ -40,11 +40,21 @@ const server = createServer((req, res) => {
   res.setHeader('content-type', mime[ext] || 'application/octet-stream');
   if (name === 'index.html') {
     const source = readFileSync(page, 'utf8');
-    res.end(source.replace('</body>', '<script>(' + inspect.toString() + ')()</script></body>'));
+    const instrumented = source.replace('<script src="apis.js">',
+      '<script>(' + deviceStubs.toString() + ')()</script><script src="apis.js">');
+    res.end(instrumented.replace('</body>', '<script>(' + inspect.toString() + ')()</script></body>'));
   } else {
     res.end(readFileSync(join(root, name)));
   }
 });
+
+// A complete HID interface and a partial USB one. Neither may be called.
+function deviceStubs() {
+  window.deviceCalls = 0;
+  function detectCall() { window.deviceCalls++; }
+  Object.defineProperty(navigator, 'hid', {value:{getDevices:detectCall, requestDevice:detectCall}});
+  Object.defineProperty(navigator, 'usb', {value:{getDevices:detectCall}});
+}
 
 function inspect() {
   const get = id => document.getElementById(id);
@@ -77,6 +87,8 @@ function inspect() {
     get('format-png').click();
     const pairs = [...get('details-png').querySelectorAll('.test-line')].map(line =>
       [...line.querySelectorAll('img')].map(img => img.src)).filter(pair => pair.length === 2);
+    const tile = get('details-png').querySelector('.tile');
+    const tileGap = tile.getBoundingClientRect().width - tile.querySelector('img').getBoundingClientRect().width;
     const wrong = {reference:'chart', tolerance:0};
     inspectPixels(document.querySelector('img[src="images/srgb.png"]'),wrong);
 
@@ -91,7 +103,48 @@ function inspect() {
     const saved = await (await fetch(download)).json();
     const review = saved.images.gif.find(check => check.group === 'animation');
     const api = saved.apis.WebGPU;
-    const result = {rows, matches, details, verdict, tableOverflow, wrong, review, api, pairs, text: document.body.innerText,
+    const apiRows = [...get('api-list').querySelectorAll('.api')].map(line => ({
+      name:line.querySelector('a')?.textContent,
+      link:line.querySelector('a')?.href,
+      about:line.querySelector('small')?.textContent,
+      note:line.querySelector('.api-result')?.textContent
+    }));
+    const help = {};
+    for (const id of Object.keys(rows)) {
+      const panel = get('details-' + id);
+      if (panel.parentElement.hidden) get('format-' + id).click();
+      help[id] = {
+        summary:panel.querySelector('.format-info p')?.textContent,
+        links:[...panel.querySelectorAll('.format-info a')].map(a => a.href),
+        covered:[...panel.querySelectorAll('.test-line:not(.labels)')].every(line =>
+          line.querySelector('.purpose')?.textContent.length > 10)
+      };
+      get('format-' + id).click();
+    }
+    function patches(id, positions) {
+      const img = get(id);
+      if (!img || !img.naturalWidth) return null;
+      const canvas = document.createElement('canvas');
+      canvas.width = img.naturalWidth;
+      canvas.height = img.naturalHeight;
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(img, 0, 0);
+      return positions.map(x => [...ctx.getImageData(x, 32, 1, 1).data].slice(0,3));
+    }
+    const hdrGuide = patches('hdr-guide', Array.from({length:12},(_,i) => 16 + i*32));
+    const clipped = patches('p3-clipped', [10,96]);
+    const simulated = patches('p3-expected', [10,96]);
+    const hdrChoices = {};
+    for (const link of document.querySelectorAll('a[data-hdr]')) {
+      link.click();
+      hdrChoices[link.dataset.hdr] = {
+        source:get('hdr-image').getAttribute('src'), selection:get('hdr-format').value,
+        note:get('hdr-info')?.textContent
+      };
+    }
+    const display = get('colour').innerText;
+    const comparison = get('compare').innerText;
+    const result = {tileGap, apiRows, apis:saved.apis, deviceCalls:window.deviceCalls, help, hdrGuide, clipped, simulated, hdrChoices, display, comparison, rows, matches, details, verdict, tableOverflow, wrong, review, api, pairs, text: document.body.innerText,
       reference: get('reference').getAttribute('src'), sample: get('sample').getAttribute('src'),
       links: [...document.links].map(a => a.getAttribute('href'))};
     const output = document.createElement('output');
@@ -214,4 +267,102 @@ test('PNG rows use independent visual references', () => {
   const {pairs} = results();
   assert.ok(pairs.length >= 3);
   for (const [file, reference] of pairs) assert.notEqual(file, reference);
+});
+
+test('all formats have a guide, a resource and a purpose for every check', () => {
+  const {help, details} = results();
+  for (const [id, info] of Object.entries(help)) {
+    assert.ok(info.summary?.length > 20, id + ' summary');
+    assert.ok(info.links.some(url => url.startsWith('https://')), id + ' resources');
+    assert.ok(info.covered, id + ' check descriptions');
+  }
+  assert.match(help.cur.summary, /hotspot/i);
+  assert.match(details, /clockwise/i);
+  assert.match(details, /scan/i);
+});
+
+test('the simulated HDR pair uses a shared scale for the 203 and 1000 nit strips', () => {
+  const expected = [25,80,203,203,203,203,25,80,203,400,650,1000].map(n =>
+    Array(3).fill(Math.round(255 * (1.055*(n/1000)**(1/2.4) - 0.055))));
+  assert.deepEqual(results().hdrGuide, expected);
+});
+
+test('the PQ and HLG test files carry both sets of luminances in one HDR signal', () => {
+  for (const [name, transfer] of [['pq.png',16], ['hlg.png',18]]) {
+    const data = readFileSync(join(root, 'images', name));
+    assert.equal(data.readUInt32BE(16), 384, name + ' paired width');
+    const start = data.indexOf('IDAT');
+    const raw = inflateSync(data.subarray(start+4, start+4+data.readUInt32BE(start-4)));
+    for (const [index,target] of [25,80,203,203,203,203,25,80,203,400,650,1000].entries()) {
+      const pos = 1 + (index*32+16)*6;
+      const signal = raw.readUInt16BE(pos)/65535;
+      const x = signal ** (1/78.84375);
+      const nits = transfer === 16 ?
+        10000 * ((x-.8359375)/(18.8515625-18.6875*x))**(1/.1593017578125) :
+        1000 * (signal <= .5 ? signal*signal/3 : (Math.exp((signal-.55991073)/.17883277)+.28466892)/12)**1.2;
+      assert.ok(Math.abs(nits-target) < 0.1, name + ' patch ' + index + ' at ' + nits);
+    }
+  }
+});
+
+test('each HDR row opens its own full-size test with the correct explanation', () => {
+  const {hdrChoices} = results();
+  const files = ['pq.png','hlg.png','gain.jpg','pq.avif','hlg.avif','pq.jxl'];
+  assert.equal(Object.keys(hdrChoices).length, files.length);
+  for (const file of files) {
+    assert.equal(hdrChoices[file].source, 'images/' + file);
+    assert.equal(hdrChoices[file].selection, file);
+    assert.match(hdrChoices[file].note, file === 'gain.jpg' ? /headroom/ : file.startsWith('hlg') ? /HLG/ : /PQ/);
+  }
+});
+
+test('the wide-gamut guides show flat red and a diamond beside the live P3 file', () => {
+  const {clipped, simulated, display} = results();
+  assert.deepEqual(clipped, [[255,0,0],[255,0,0]]);
+  assert.deepEqual(simulated, [[255,0,0],[255,51,0]]);
+  assert.match(display, /diamond/i);
+  assert.match(display, /profile/i);
+});
+
+test('the comparison discloses AI generation for both subjects', () => {
+  assert.match(results().comparison, /photograph.*clip art.*both AI-generated/i);
+});
+
+test('every API links to its documentation and explains the saved result', () => {
+  const {apiRows, apis} = results();
+  assert.ok(apiRows.length >= 41);
+  assert.ok(apiRows.every(item => item.name && item.link), 'Missing API documentation links');
+  assert.deepEqual(apiRows.map(item => item.name).sort(), Object.keys(apis).sort());
+  for (const {name, link, about, note} of apiRows) {
+    assert.match(link, /^https:\/\//, name);
+    assert.ok(about.length > 20, name);
+    assert.ok(note && !/^(?:not )?exposed$/i.test(note), name);
+    assert.equal(note, apis[name].note, name);
+    assert.ok(['pass','fail','unknown'].includes(apis[name].state), name);
+  }
+});
+
+test('API checks exercise pixels, key comparison, bytecode and codec queries locally', () => {
+  const {apis} = results();
+  for (const [name, pattern] of [
+    ['OffscreenCanvas', /pixel/i], ['ImageBitmap', /pixel/i], ['IndexedDB', /key/i],
+    ['WebAssembly', /42/], ['Media Source', /VP8/], ['WebCodecs · audio', /Opus/]
+  ]) {
+    assert.equal(apis[name].state, 'pass', name + ' ' + apis[name].note);
+    assert.match(apis[name].note, pattern, name);
+  }
+});
+
+test('device checks distinguish missing methods without querying or opening devices', () => {
+  const {apis, deviceCalls} = results();
+  assert.equal(deviceCalls, 0);
+  assert.equal(apis.WebHID.state, 'pass');
+  assert.match(apis.WebHID.note, /getDevices/);
+  assert.match(apis.WebHID.note, /requestDevice/);
+  assert.equal(apis.WebUSB.state, 'unknown');
+  assert.match(apis.WebUSB.note, /missing requestDevice/i);
+});
+
+test('phone thumbnails cover the checkerboard up to the sample edge', () => {
+  assert.equal(results().tileGap, 0);
 });

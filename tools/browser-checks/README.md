@@ -23,15 +23,30 @@ save them. The links under each section open other sites.
 * Review actual playback in the image element. The
   [canvas specification](https://html.spec.whatwg.org/multipage/canvas.html#image-sources-for-2d-rendering-contexts)
   uses an animated image's default or first frame for drawing.
-* The HDR guide preserves the order of the neutral patches at a lower peak.
-  PQ uses absolute luminance. The HLG sample assumes a 1,000 nit display
-  and system gamma of 1.2. The JPEG gain map starts at 203 nits.
-  Display settings and tone mapping affect the result. A visual match does
-  not measure peak luminance. See [CSS Color HDR](https://www.w3.org/TR/css-color-hdr/).
+* The live diamond uses Display P3 values (255, 0, 0) and (255, 51, 0).
+  Both clip to the same sRGB red. The simulated diamond uses those numbers
+  directly in sRGB to show the shape. Ignoring the profile can also reveal
+  the shape, so check the ICC results as well.
+* Each HDR file includes both strips in one image. Left and right share
+  the first three levels of 25, 80 and 203 nits. The left stays at 203.
+  The right adds 400, 650 and 1,000. For the sRGB guide, divide every
+  luminance by 1,000 in linear light and then apply the sRGB transfer curve.
+* PQ uses absolute luminance. HLG assumes a 1,000-nit display and system
+  gamma of 1.2. The ISO gain map JPEG has identical SDR halves and boosts
+  only the three rightmost highlights according to display headroom.
+  Tone mapping can change the spacing or merge steps. A visual match cannot
+  measure peak luminance. See [CSS Color HDR](https://www.w3.org/TR/css-color-hdr/).
 * Canvas export checks the returned MIME type, including the
   [PNG fallback](https://developer.mozilla.org/en-US/docs/Web/API/HTMLCanvasElement/toDataURL).
-  Hardware interface checks leave device access to the user. The WebGPU
-  check distinguishes a missing interface from [no available adapter](https://developer.mozilla.org/en-US/docs/Web/API/GPU/requestAdapter).
+* Web APIs use local operations such as reading pixels, executing a tiny
+  WebAssembly function and exchanging worker messages. The WebGPU check
+  distinguishes a missing interface from [no available adapter](https://developer.mozilla.org/en-US/docs/Web/API/GPU/requestAdapter).
+  Codec rows query a few configurations. A tick means at least one was
+  accepted. Only the image table checks actual image files.
+* The method lists show the operations available to this page. Partial
+  interfaces get an inconclusive result. The checker never enumerates
+  devices, starts capture, registers service workers or connects to a peer.
+  Saved JSON includes the result text, secure context and isolation status.
 
 ## Maintenance
 
@@ -39,7 +54,8 @@ Run `node --test tools/browser-checks/test/browser.test.mjs` from the repository
 root. Set `CHROME` to a Chromium executable if needed. The tests use a
 loopback server and a fresh browser profile. No package installation is needed.
 
-Add formats and variants in `formats.js`. Keep actual files in `images/`.
+Add formats, resources and variants in `formats.js`. Keep actual files in `images/`.
+Add Web API descriptions, documentation links and probes in `apis.js`.
 For a new pattern, include independent expected samples and a reference PNG.
 The charts can be regenerated with `node tools/browser-checks/fixtures/make-images.mjs`.
 This overwrites the charts. It requires Node 22.15 or later, ImageMagick 7

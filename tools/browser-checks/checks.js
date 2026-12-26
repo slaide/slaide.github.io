@@ -68,7 +68,7 @@ function loadSample(check, decode) {
   return new Promise(resolve => {
     const image = new Image();
     const hdr = check.group === 'hdr';
-    const width = hdr ? 192 : 64;
+    const width = hdr ? 384 : 64;
     const height = hdr ? 64 : 32;
     const timer = setTimeout(() => finish('unknown','Image timed out.'), 8000);
     function finish(state, note) {
@@ -79,7 +79,7 @@ function loadSample(check, decode) {
       if (state !== 'pass') {
         record(check, decode ? 'unknown' : state, decode ? 'No decoded image to sample.' : note);
       } else if (hdr || check.group === 'animation') {
-        record(check, 'visual', hdr ? 'Check whether highlights separate above the third step.' :
+        record(check, 'visual', hdr ? 'Compare the last three steps on each side. Leave this ungraded if your display limits the result.' :
           'The top and bottom rows should swap every half second.');
       } else {
         inspectPixels(image, check);
@@ -121,8 +121,9 @@ function enqueue(f) {
   const decode = sample(f,'decode',file,'Image dimensions');
   const pixels = sample(f,'pixels',file,'sRGB pixels', f.reference || 'chart', f.tolerance || 0);
   imageJobs.push(() => loadSample(pixels, decode));
-  function extra(group, name, label, reference, tolerance) {
+  function extra(group, name, label, reference, tolerance, purpose) {
     const check = sample(f,group,name,label,reference,tolerance);
+    if (purpose) check.purpose = purpose;
     imageJobs.push(() => loadSample(check));
   }
   if (f.alpha) extra('alpha','alpha.' + f.ext,'Transparency', f.alpha === true ? 'alpha' : f.alpha, 3);
@@ -134,8 +135,8 @@ function enqueue(f) {
     option.value = name;
     byId('hdr-format').appendChild(option);
   }
-  for (const [name,label,reference='chart',tolerance=f.tolerance || 0] of f.variants || []) {
-    extra('variants',name,label,reference,tolerance);
+  for (const [name,label,purpose,reference='chart',tolerance=f.tolerance || 0] of f.variants || []) {
+    extra('variants',name,label,reference,tolerance,purpose);
   }
   if (f.id !== 'cur') encode(f);
 }
@@ -151,21 +152,67 @@ function preview(file, label) {
   return link;
 }
 
+function formatInfo(format) {
+  const box = element('div','format-info');
+  const links = element('div','resources');
+  for (const [label, url] of format.resources) {
+    const link = element('a','',label);
+    link.href = url;
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    links.appendChild(link);
+  }
+  box.append(element('p','',format.about),links);
+  return box;
+}
+
+const purposes = {
+  decode:'Check that the image opens at its original 64 × 32 size.',
+  pixels:'Compare the centre of each tile with eight known RGBA values.',
+  alpha:'The bottom row should progress from clear to 75% opaque.',
+  animation:'Watch the sample for movement. The reference stays still.',
+  icc:'Apply the embedded profile before reading the colours in sRGB.',
+  encode:'Request this MIME type from a canvas and check the returned type.'
+};
+
+function checkTitle(check) {
+  const title = element('div','test-title');
+  const description = element('div');
+  let purpose = check.purpose || purposes[check.group];
+  if (check.group === 'alpha' && check.reference === 'cutout') {
+    purpose = 'Only the lower-left tile should show the background.';
+  }
+  if (check.group === 'hdr') {
+    purpose = check.file === 'gain.jpg' ? 'Increase highlight brightness as display headroom grows.' :
+      'Preserve highlights above the reference white on the left.';
+  }
+  description.append(element('span','',check.label),element('small','purpose',purpose));
+  if (check.group === 'hdr') {
+    const link = element('a','compare-link','Compare full strips');
+    link.href = '#highlights';
+    link.setAttribute('data-hdr',check.file);
+    link.onclick = () => {
+      byId('hdr-format').value = check.file;
+      selectHDR();
+    };
+    description.appendChild(link);
+  }
+  title.append(mark(check.state), description);
+  return title;
+}
+
 function showDetails(row) {
   const host = row.panel;
   host.textContent = '';
+  host.appendChild(formatInfo(row.format));
   const heading = element('div','test-line labels');
   heading.append(element('span','','Check'), element('span','','Sample'),
     element('span','','Reference'), element('span','','Result'));
   host.appendChild(heading);
   for (const check of row.checks) {
     const line = element('div','test-line');
-    const title = element('div','test-title');
-    title.append(mark(check.state), element('span','',check.label));
+    const title = checkTitle(check);
     const note = element('div','note',check.note);
-    if (check.file === 'chart.hdr' && check.group === 'pixels') {
-      note.appendChild(element('p','','The reference uses sRGB. Tone mapping the Radiance preview can change these values.'));
-    }
     if (check.state === 'visual' || check.review) {
       const choice = element('select','review');
       choice.setAttribute('aria-label', row.format.name + ' ' + check.label);
@@ -235,7 +282,7 @@ function makeRow(format) {
   detail.appendChild(panel);
   button.setAttribute('aria-controls',panel.id);
   const row = {format, tr, button, detail, panel, cells, checks:reports[format.id]};
-  row.terms = [format.name,format.ext,...row.checks.map(c => c.label)].join(' ').toLowerCase();
+  row.terms = [format.name,format.ext,format.about,...row.checks.map(c => c.label)].join(' ').toLowerCase();
   tr.onclick = () => {
     const open = button.getAttribute('aria-expanded') === 'false';
     button.setAttribute('aria-expanded',String(open));
@@ -318,7 +365,28 @@ function displayInfo() {
 }
 
 byId('motif').onchange = byId('encoding').onchange = compareImages;
-byId('hdr-format').onchange = () => { byId('hdr-image').src = 'images/' + byId('hdr-format').value; };
+function selectHDR() {
+  const file = byId('hdr-format').value;
+  const image = byId('hdr-image');
+  const info = byId('hdr-info');
+  if (file === 'gain.jpg') {
+    info.textContent = 'The JPEG starts with two identical SDR strips. The gain map brightens only the right highlights, according to the display’s available headroom. It can keep them distinct when PQ or HLG steps merge. Without the gain map the halves match.';
+  } else if (file.startsWith('hlg')) {
+    info.textContent = 'HLG encodes relative light levels. The labels assume a 1,000-nit display with system gamma 1.2. The same signal can look different on a dimmer screen.';
+  } else {
+    info.textContent = 'PQ encodes absolute brightness targets. A display can compress or clip the brightest steps when its peak falls below the target. The last two may look alike.';
+  }
+  const src = 'images/' + file;
+  byId('hdr-open').href = src;
+  byId('hdr-error').hidden = true;
+  image.hidden = false;
+  image.onerror = () => {
+    image.hidden = true;
+    byId('hdr-error').hidden = false;
+  };
+  image.src = src;
+}
+byId('hdr-format').onchange = selectHDR;
 byId('agent').textContent = navigator.userAgent;
 byId('display').textContent = displayInfo();
 if (location.protocol === 'file:') {
@@ -327,3 +395,4 @@ if (location.protocol === 'file:') {
 }
 compareImages();
 const imagesReady = runImages();
+selectHDR();

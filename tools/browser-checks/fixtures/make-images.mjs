@@ -143,20 +143,27 @@ const colr = bytes('colr', Buffer.from([2,0,0]), read(icc));
 jp2.writeUInt32BE(jp2.readUInt32BE(parent) + 4 + colr.length - (end-start), parent);
 write('profile.jp2', bytes(jp2.subarray(0,start), u32(colr.length+4), colr, jp2.subarray(end)));
 
-// The two reds clip to the same sRGB red. The guide exaggerates the difference.
-for (const guide of [true,false]) {
+// Both P3 reds clip to sRGB red. The shape guide shows the same channel
+// values with sRGB primaries, so the diamond is visible on an SDR screen.
+for (const name of ['diamond-clipped', 'diamond-guide', 'diamond']) {
   const shape = raster(192, 64, (x, y) => {
     const diamond = Math.abs(x-95.5) + Math.abs(y-31.5) <= 23;
-    return [255, diamond ? (guide ? 147 : 51) : 0, 0];
+    return [255, diamond && name !== 'diamond-clipped' ? 51 : 0, 0];
   });
   write(temp('shape.rgb'), Buffer.from(shape));
-  magick('-size', '192x64', '-depth', '8', 'rgb:' + temp('shape.rgb'),
-    ...(guide ? ['-strip','png24:diamond-guide.png'] : ['-profile', icc, 'png24:diamond.png']));
+  const tag = name === 'diamond' ? ['-profile', icc] : ['-strip'];
+  magick('-size', '192x64', '-depth', '8', 'rgb:' + temp('shape.rgb'), ...tag, 'png24:' + name + '.png');
 }
 
-// Six neutral steps on a nominal 1000 nit display. cICP uses BT.2020
-// primaries, full-range RGB and either the PQ or HLG transfer function.
-const steps = [25, 80, 203, 400, 650, 1000];
+// The left half is the sRGB rendition, limited to diffuse white. Encode
+// both halves together so the browser applies one display transform.
+// The sRGB guide scales the *whole pair* by the same peak in linear light.
+const hdr = [25, 80, 203, 400, 650, 1000];
+const steps = [...hdr.map(n => Math.min(n,203)), ...hdr];
+const width = steps.length * 32;
+const height = 64;
+const size = width + 'x' + height;
+const stride = width * 6;
 const pq = n => {
   const x = (n/10000)**(2610/16384);
   return ((3424/4096 + 2413/128*x) / (1 + 2392/128*x))**(2523/32);
@@ -166,33 +173,33 @@ const hlg = n => {
   return x <= 1/12 ? Math.sqrt(3*x) : .17883277*Math.log(12*x - .28466892) + .55991073;
 };
 const chunk = (id, body) => bytes(u32(body.length), id, body, u32(crc32(bytes(id,body))));
-const strip = fn => raster(192, 64, x => Array(3).fill(fn(steps[x >> 5])));
+const strip = fn => raster(width, height, x => Array(3).fill(fn(steps[x >> 5])));
 write(temp('ladder.rgb'), Buffer.from(strip(n => srgb(n/1000))));
-magick('-size', '192x64', '-depth', '8', 'rgb:' + temp('ladder.rgb'), '-strip', 'png24:ladder.png');
+magick('-size', size, '-depth', '8', 'rgb:' + temp('ladder.rgb'), '-strip', 'png24:ladder.png');
 for (const [name, transfer, fn] of [['pq',16,pq], ['hlg',18,hlg]]) {
-  const rgb = Buffer.alloc(192*64*6);
+  const rgb = Buffer.alloc(stride * height);
   strip(fn).forEach((value,i) => rgb.writeUInt16BE(Math.round(value*65535), 2*i));
   const rows = [];
-  for (let i=0; i<64; i++) rows.push(Buffer.of(0), rgb.subarray(i*1152, (i+1)*1152));
+  for (let i=0; i<height; i++) rows.push(Buffer.of(0), rgb.subarray(i*stride, (i+1)*stride));
   const png = bytes(Buffer.from('89504e470d0a1a0a','hex'),
-    chunk('IHDR', bytes(u32(192),u32(64),Buffer.of(16,2,0,0,0))),
+    chunk('IHDR', bytes(u32(width),u32(height),Buffer.of(16,2,0,0,0))),
     chunk('cICP', Buffer.of(9,transfer,0,1)),
     chunk('IDAT',deflateSync(Buffer.concat(rows))),chunk('IEND',Buffer.alloc(0)));
   write(name + '.png', png);
   avif('-l', '-d', '10', '--cicp', '9/' + transfer + '/0', name + '.png', name + '.avif');
   if (name === 'pq') {
-    write(temp('pq.ppm'), bytes('P6\n192 64\n65535\n', rgb));
+    write(temp('pq.ppm'), bytes('P6\n' + width + ' ' + height + '\n65535\n', rgb));
     jxl('-x', 'color_space=RGB_D65_202_Rel_PeQ', '--intensity_target=1000', temp('pq.ppm'), 'pq.jxl');
   }
 }
 
 // ISO 21496-1 JPEG. The SDR base stops at diffuse white. A monochrome
-// gain map restores the brighter three steps on a display with headroom.
+// gain map restores just the right side's highlights as headroom grows.
 const u16 = n => { const b = Buffer.alloc(2); b.writeUInt16BE(n); return b; };
 const app2 = data => bytes(Buffer.of(255,226), u16(data.length+2), data);
 const gainRange = Math.log2(1000/203);
 function jpegStep(fn, metadata) {
-  write(temp('strip.pgm'), bytes('P5\n192 64\n255\n', Buffer.from(raster(192,64,x => [fn(steps[x>>5])]))));
+  write(temp('strip.pgm'), bytes('P5\n' + width + ' ' + height + '\n255\n', Buffer.from(raster(width,height,x => [fn(steps[x>>5])]))));
   jpg(temp('strip.pgm'),temp('strip.jpg'));
   const original = read(temp('strip.jpg'));
   const iso = app2(bytes('urn:iso:std:iso:ts:21496:-1\0', u32(0), metadata));
