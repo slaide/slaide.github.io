@@ -62,7 +62,7 @@ save them. The links under each section open other sites.
 
 ## Maintenance
 
-Run `node --test tools/browser-checks/test/browser.test.mjs` from the repository
+Run `node --test tools/browser-checks/test/*.test.mjs` from the repository
 root. Set `CHROME` to a Chromium executable if needed. The tests use a
 loopback server and a fresh browser profile. No package installation is needed.
 

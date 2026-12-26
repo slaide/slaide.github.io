@@ -175,7 +175,7 @@ const formats = [
     resources:[['Radiance file format','https://radsite.lbl.gov/radiance/refer/Notes/picture_format.html']],
     mime:'image/vnd.radiance', tolerance:4},
   {id:'exr', name:'OpenEXR', ext:'exr',
-    about:"This OpenEXR uses half-precision channels. The check compares a rendered preview of ordinary colours. It cannot measure how much extra highlight detail the decoder retains.",
+    about:"This OpenEXR stores linear light in uncompressed half-float RGB channels. The check compares the sRGB preview with the original eight colours. It cannot measure how much extra highlight detail the decoder retains.",
     resources:[['OpenEXR technical guide','https://openexr.com/en/latest/TechnicalIntroduction.html']],
     mime:'image/x-exr', tolerance:2},
   {id:'pfm', name:'PFM', ext:'pfm',

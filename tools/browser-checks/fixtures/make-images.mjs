@@ -52,11 +52,13 @@ write('swap.svg', svg.replace(/fill="#(.*?)"\/>/g, (attr, c) =>
   'fill="#' + c + '"><animate attributeName="fill" calcMode="discrete" dur="1s" ' +
   'repeatCount="indefinite" values="#' + c + ';#' + palette[(palette.indexOf(c)+4)%8] + '"/></rect>'));
 
-for (const ext of ['bmp','gif','mng','ico','tif','tga','sgi','ppm','pam','qoi','pcx','dds','psd','exr']) {
+for (const ext of ['bmp','gif','mng','ico','tif','tga','sgi','ppm','pam','qoi','pcx','dds','psd']) {
   magick('chart.png', 'chart.' + ext);
 }
 for (const ext of ['jp2','jng','webp']) magick('chart.png', '-quality', '100', 'chart.' + ext);
 for (const ext of ['ico','tif','tga','pam','qoi','webp','jp2']) magick('alpha.png', '-quality', '100', 'alpha.' + ext);
+// Both charts hold scene-linear light. Keep EXR uncompressed for the numeric test.
+magick('chart.png', '-colorspace', 'RGB', '-compress', 'None', 'chart.exr');
 magick('chart.png', '-colorspace', 'RGB', 'chart.pfm');
 // A stripped source can leave ImageMagick with zero chromaticities.
 magick('chart.png', '-colorspace', 'RGB', '-red-primary', '.64,.33', '-green-primary', '.30,.60',
