@@ -1,0 +1,329 @@
+const byId = id => document.getElementById(id);
+function element(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+
+const states = {
+  pass:['✓','Pass'], fail:['×','Fail'], visual:['?','Visual review'], unknown:['!','Untested'],
+  none:['–','No sample'], pending:['…','Running']
+};
+function mark(state) {
+  const icon = element('span', 'mark ' + state, states[state][0]);
+  icon.setAttribute('role','img');
+  icon.setAttribute('aria-label',states[state][1]);
+  return icon;
+}
+
+const columns = ['decode','pixels','alpha','animation','icc','hdr','encode','variants'];
+const reports = {};
+const rows = [];
+const imageJobs = [];
+
+function sample(format, group, file, label, reference, tolerance) {
+  const check = {group, file, label, reference, tolerance, state:'pending', note:'Loading…'};
+  reports[format.id].push(check);
+  return check;
+}
+
+function record(check, state, note) {
+  check.state = state;
+  check.note = note;
+}
+
+function inspectPixels(image, check) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 64;
+  canvas.height = 32;
+  try {
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(image, 0, 0);
+    const data = ctx.getImageData(0,0,64,32).data;
+    const expected = targets[check.reference];
+    let worst = 0;
+    for (let i = 0; i < 8; ++i) {
+      const offset = 4 * (8 + 16 * (i % 4) + 64 * (8 + 16 * (i >> 2)));
+      const actual = Array.from(data.slice(offset, offset+4));
+      const [r,g,b,a=255] = expected[i];
+      // RGB in a fully transparent pixel has no observable meaning.
+      const error = Math.max(Math.abs(actual[3]-a), a ? Math.max(Math.abs(actual[0]-r),
+        Math.abs(actual[1]-g), Math.abs(actual[2]-b)) : 0);
+      if (error > check.tolerance) {
+        record(check, 'fail', 'Tile ' + (i+1) + ' expected ' + [r,g,b,a].join(', ') +
+          ' ±' + check.tolerance + '. Read ' + actual.join(', ') + '.');
+        return;
+      }
+      worst = Math.max(worst, error);
+    }
+    record(check, 'pass', '8 tiles matched. Maximum error ' + worst + ' (tolerance ' + check.tolerance + ').');
+  } catch (error) {
+    record(check,'unknown','Canvas readback unavailable. ' + error.message);
+  }
+}
+
+// Load each file independently. Missing canvas support must not hide a successful decode.
+function loadSample(check, decode) {
+  return new Promise(resolve => {
+    const image = new Image();
+    const hdr = check.group === 'hdr';
+    const width = hdr ? 192 : 64;
+    const height = hdr ? 64 : 32;
+    const timer = setTimeout(() => finish('unknown','Image timed out.'), 8000);
+    function finish(state, note) {
+      clearTimeout(timer);
+      image.onload = null;
+      image.onerror = null;
+      if (decode) record(decode, state, note);
+      if (state !== 'pass') {
+        record(check, decode ? 'unknown' : state, decode ? 'No decoded image to sample.' : note);
+      } else if (hdr || check.group === 'animation') {
+        record(check, 'visual', hdr ? 'Check whether highlights separate above the third step.' :
+          'The top and bottom rows should swap every half second.');
+      } else {
+        inspectPixels(image, check);
+      }
+      resolve();
+    }
+    image.onerror = () => finish('fail', 'The image did not load.');
+    image.onload = () => {
+      const size = image.naturalWidth + ' × ' + image.naturalHeight;
+      if (image.naturalWidth !== width || image.naturalHeight !== height) {
+        finish('fail', 'Expected ' + width + ' × ' + height + '. Got ' + size + '.');
+      } else {
+        finish('pass', 'Loaded at ' + size + '.');
+      }
+    };
+    image.src = 'images/' + check.file;
+  });
+}
+
+function encode(format) {
+  const mime = format.mime || 'image/' + format.id;
+  const check = sample(format,'encode',null,'Canvas export · ' + mime);
+  try {
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 8;
+    if (!canvas.toDataURL) return record(check, 'unknown', 'No canvas export API.');
+    const data = canvas.toDataURL(mime);
+    const match = /^data:([^;,]+);base64,.+/i.exec(data);
+    const type = match ? match[1].toLowerCase() : '';
+    record(check, type === mime ? 'pass' : 'fail', type ? 'Returned ' + type + '.' : 'No encoded data.');
+  } catch (error) {
+    record(check,'unknown',error.message);
+  }
+}
+
+function enqueue(f) {
+  reports[f.id] = [];
+  const file = 'chart.' + f.ext;
+  const decode = sample(f,'decode',file,'Image dimensions');
+  const pixels = sample(f,'pixels',file,'sRGB pixels', f.reference || 'chart', f.tolerance || 0);
+  imageJobs.push(() => loadSample(pixels, decode));
+  function extra(group, name, label, reference, tolerance) {
+    const check = sample(f,group,name,label,reference,tolerance);
+    imageJobs.push(() => loadSample(check));
+  }
+  if (f.alpha) extra('alpha','alpha.' + f.ext,'Transparency', f.alpha === true ? 'alpha' : f.alpha, 3);
+  if (f.animation) extra('animation',f.animation, f.id === 'png' ? 'APNG playback' : 'Animation playback','chart');
+  if (f.icc) extra('icc','profile.' + f.ext,'Display P3 to sRGB','srgb', f.id === 'heic' ? 8 : 4);
+  for (const [name, label] of f.hdr || []) {
+    extra('hdr',name, label,'ladder');
+    const option = element('option','', f.name + ' · ' + label);
+    option.value = name;
+    byId('hdr-format').appendChild(option);
+  }
+  for (const [name,label,reference='chart',tolerance=f.tolerance || 0] of f.variants || []) {
+    extra('variants',name,label,reference,tolerance);
+  }
+  if (f.id !== 'cur') encode(f);
+}
+
+function preview(file, label) {
+  const link = element('a','tile');
+  link.href = 'images/' + file;
+  link.title = 'Open ' + file;
+  const img = element('img');
+  img.alt = label;
+  img.src = link.href;
+  link.appendChild(img);
+  return link;
+}
+
+function showDetails(row) {
+  const host = row.panel;
+  host.textContent = '';
+  const heading = element('div','test-line labels');
+  heading.append(element('span','','Check'), element('span','','Sample'),
+    element('span','','Reference'), element('span','','Result'));
+  host.appendChild(heading);
+  for (const check of row.checks) {
+    const line = element('div','test-line');
+    const title = element('div','test-title');
+    title.append(mark(check.state), element('span','',check.label));
+    const note = element('div','note',check.note);
+    if (check.file === 'chart.hdr' && check.group === 'pixels') {
+      note.appendChild(element('p','','The reference uses sRGB. Tone mapping the Radiance preview can change these values.'));
+    }
+    if (check.state === 'visual' || check.review) {
+      const choice = element('select','review');
+      choice.setAttribute('aria-label', row.format.name + ' ' + check.label);
+      for (const [value,text] of [['visual','Review'], ['pass','Matches'], ['fail','Differs']]) {
+        const option = element('option','',text);
+        option.value = value;
+        choice.appendChild(option);
+      }
+      choice.value = check.state;
+      choice.onchange = () => {
+        check.review = true;
+        check.state = choice.value;
+        title.replaceChild(mark(check.state),title.firstChild);
+        paintRow(row);
+        filterRows();
+      };
+      note.appendChild(choice);
+    }
+    // Never use the file under test as its own visual reference.
+    const reference = check.reference + (check.file === check.reference + '.png' ? '.svg' : '.png');
+    line.append(title, check.file ? preview(check.file,'Sample') : element('span','','–'),
+      check.reference ? preview(reference,'Reference') : element('span','','–'), note);
+    host.appendChild(line);
+  }
+}
+
+function paintRow(row) {
+  row.states = [];
+  for (const group of columns) {
+    const cell = row.cells[group];
+    const checks = row.checks.filter(c => c.group === group);
+    const state = ['pending','fail','unknown','visual','pass'].find(s => checks.some(c => c.state === s)) || 'none';
+    row.states.push(state);
+    cell.setAttribute('data-state',state);
+    cell.title = checks.map(c => c.label + ' · ' + states[c.state][1]).join('\n') || 'No sample';
+    cell.textContent = '';
+    if (group === 'variants' && checks.length && state !== 'pending') {
+      cell.appendChild(element('span','count ' + state,checks.filter(c => c.state === 'pass').length + ' / ' + checks.length));
+    } else {
+      cell.appendChild(mark(state));
+    }
+  }
+}
+
+function makeRow(format) {
+  const tr = element('tr','result');
+  tr.setAttribute('data-format',format.id);
+  const th = element('th');
+  th.scope = 'row';
+  const button = element('button','format-name', format.name);
+  button.id = 'format-' + format.id;
+  button.setAttribute('aria-expanded','false');
+  th.appendChild(button);
+  tr.appendChild(th);
+  const cells = {};
+  for (const group of columns) {
+    const cell = element('td');
+    cell.setAttribute('data-check',group);
+    cells[group] = cell;
+    tr.appendChild(cell);
+  }
+  const detail = element('tr','expanded');
+  detail.hidden = true;
+  const panel = element('td');
+  panel.colSpan = columns.length + 1;
+  panel.id = 'details-' + format.id;
+  detail.appendChild(panel);
+  button.setAttribute('aria-controls',panel.id);
+  const row = {format, tr, button, detail, panel, cells, checks:reports[format.id]};
+  row.terms = [format.name,format.ext,...row.checks.map(c => c.label)].join(' ').toLowerCase();
+  tr.onclick = () => {
+    const open = button.getAttribute('aria-expanded') === 'false';
+    button.setAttribute('aria-expanded',String(open));
+    detail.hidden = !open;
+    if (open) showDetails(row);
+  };
+  byId('results').append(tr, detail);
+  rows.push(row);
+  paintRow(row);
+}
+
+function filterRows() {
+  const term = byId('filter').value.toLowerCase().trim();
+  const scope = byId('scope').value;
+  let visible = 0;
+  for (const row of rows) {
+    const match = row.terms.includes(term) && (scope === 'all' ||
+      (scope === 'decoded' && row.states[0] === 'pass') ||
+      (scope === 'failed' && row.states.includes('fail')) ||
+      (scope === 'visual' && row.checks.some(c => c.state === 'visual')));
+    row.tr.hidden = !match;
+    row.detail.hidden = !match || row.button.getAttribute('aria-expanded') !== 'true';
+    if (match) visible++;
+  }
+  byId('empty').hidden = visible > 0;
+}
+
+async function runImages() {
+  for (const format of formats) {
+    enqueue(format);
+    makeRow(format);
+  }
+  byId('filter').oninput = filterRows;
+  byId('scope').onchange = filterRows;
+  filterRows();
+  // Bound simultaneous decodes, especially on browsers with small image caches.
+  async function worker() {
+    while (imageJobs.length) await imageJobs.shift()();
+  }
+  await Promise.all(Array.from({length:6},worker));
+  for (const row of rows) {
+    paintRow(row);
+    if (!row.detail.hidden) showDetails(row);
+  }
+  filterRows();
+  const passed = key => rows.filter(row => row.cells[key].getAttribute('data-state') === 'pass').length;
+  byId('summary').textContent = passed('decode') + ' of ' + rows.length + ' formats decoded · ' +
+    passed('pixels') + ' pixel matches';
+}
+
+// Byte lengths of the checked-in encodings. Switching never fetches a
+// second copy merely to discover its length.
+const sizes = {
+  photo:{png:422274, jpg:46909, webp:33836, avif:22532, jxl:34209},
+  art:{png:130328, jpg:21252, webp:24412, avif:16587, jxl:29243}
+};
+function compareImages() {
+  const motif = byId('motif').value;
+  const type = byId('encoding').value;
+  for (const id of ['sample','reference']) {
+    const ext = id === 'sample' ? type : 'png';
+    const name = {png:'PNG reference', jpg:'JPEG', webp:'WebP', avif:'AVIF', jxl:'JPEG XL'}[ext];
+    const src = 'examples/' + motif + '.' + ext;
+    const caption = byId(id + '-size');
+    const label = name + ' · ' + (sizes[motif][ext]/1024).toFixed(1) + ' KiB';
+    const image = byId(id);
+    caption.textContent = label;
+    image.onerror = () => { caption.textContent = label + ' · Could not display'; };
+    image.alt = (motif === 'art' ? 'Illustrated' : 'Photographed') + ' kingfisher · ' + name;
+    byId('open-' + id).href = src;
+    image.src = src;
+  }
+}
+function displayInfo() {
+  const matches = feature => window.matchMedia && window.matchMedia('(' + feature + ')').matches;
+  const gamut = matches('color-gamut: rec2020') ? 'Rec. 2020' : matches('color-gamut: p3') ? 'P3' :
+    matches('color-gamut: srgb') ? 'sRGB' : 'Unknown';
+  const range = matches('dynamic-range: high') ? 'High' : matches('dynamic-range: standard') ? 'Standard' : 'Unknown';
+  return 'Reported colour gamut · ' + gamut + '     Dynamic range · ' + range;
+}
+
+byId('motif').onchange = byId('encoding').onchange = compareImages;
+byId('hdr-format').onchange = () => { byId('hdr-image').src = 'images/' + byId('hdr-format').value; };
+byId('agent').textContent = navigator.userAgent;
+byId('display').textContent = displayInfo();
+if (location.protocol === 'file:') {
+  byId('notice').hidden = false;
+  byId('notice').textContent = 'Local files may block pixel reads. Use localhost or HTTPS for the full check.';
+}
+compareImages();
+const imagesReady = runImages();

@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="32">
+  <rect x="0" y="0" width="16" height="16" fill="#183047"><animate attributeName="fill" calcMode="discrete" dur="1s" repeatCount="indefinite" values="#183047;#fc8a32"/></rect>
+  <rect x="16" y="0" width="16" height="16" fill="#0099ac"><animate attributeName="fill" calcMode="discrete" dur="1s" repeatCount="indefinite" values="#0099ac;#d94458"/></rect>
+  <rect x="32" y="0" width="16" height="16" fill="#76deca"><animate attributeName="fill" calcMode="discrete" dur="1s" repeatCount="indefinite" values="#76deca;#6241a3"/></rect>
+  <rect x="48" y="0" width="16" height="16" fill="#ffede0"><animate attributeName="fill" calcMode="discrete" dur="1s" repeatCount="indefinite" values="#ffede0;#386ee6"/></rect>
+  <rect x="0" y="16" width="16" height="16" fill="#fc8a32"><animate attributeName="fill" calcMode="discrete" dur="1s" repeatCount="indefinite" values="#fc8a32;#183047"/></rect>
+  <rect x="16" y="16" width="16" height="16" fill="#d94458"><animate attributeName="fill" calcMode="discrete" dur="1s" repeatCount="indefinite" values="#d94458;#0099ac"/></rect>
+  <rect x="32" y="16" width="16" height="16" fill="#6241a3"><animate attributeName="fill" calcMode="discrete" dur="1s" repeatCount="indefinite" values="#6241a3;#76deca"/></rect>
+  <rect x="48" y="16" width="16" height="16" fill="#386ee6"><animate attributeName="fill" calcMode="discrete" dur="1s" repeatCount="indefinite" values="#386ee6;#ffede0"/></rect>
+</svg>

@@ -1,0 +1,61 @@
+// Each entry describes real, same-origin files served beside this page.
+// Variants are [filename, feature, optional reference]. Tolerance is per channel.
+const formats = [
+  {id:'png', name:'PNG', ext:'png', alpha:true, animation:'swap.png', icc:true,
+    hdr:[['pq.png','PQ · 16-bit'], ['hlg.png','HLG · 16-bit']],
+    variants:[['adam7.png','Adam7 interlacing'], ['palette.png','Indexed colour'],
+      ['rgb16.png','16-bit RGB'], ['cutout.png','Binary transparency','cutout']]},
+  {id:'jpeg', name:'JPEG', ext:'jpg', tolerance:4, hdr:[['gain.jpg','ISO gain map']],
+    variants:[['progressive.jpg','Progressive'], ['arithmetic.jpg','Arithmetic coding'],
+      ['lossless.jpg','Lossless'], ['cmyk.jpg','CMYK'], ['gray.jpg','Grayscale','gray'],
+      ['rotated.jpg','EXIF orientation 6'], ['full.jpg','4:4:4 chroma'], ['rgb.jpg','RGB components'],
+      ['restart.jpg','Restart markers']], icc:true},
+  {id:'webp', name:'WebP', ext:'webp', alpha:true, animation:'swap.webp', icc:true,
+    variants:[['lossy.webp','Lossy WebP','chart',6]]},
+  {id:'avif', name:'AVIF', ext:'avif', tolerance:5, alpha:true, animation:'swap.avif', icc:true,
+    hdr:[['pq.avif','PQ · 10-bit'], ['hlg.avif','HLG · 10-bit']],
+    variants:[['10bit.avif','10-bit 4:4:4'], ['12bit.avif','12-bit 4:4:4']]},
+  {id:'gif', name:'GIF', ext:'gif', alpha:'cutout', animation:'swap.gif',
+    variants:[['interlace.gif','Interlacing']]},
+  {id:'svg', name:'SVG', ext:'svg', mime:'image/svg+xml', alpha:true, animation:'swap.svg'},
+  {id:'jxl', name:'JPEG XL', ext:'jxl', alpha:true, animation:'swap.jxl', icc:true,
+    hdr:[['pq.jxl','PQ · 16-bit']],
+    variants:[['rgb16.jxl','16-bit RGB'], ['lossy.jxl','Lossy VarDCT','chart',5]]},
+  {id:'heic', name:'HEIC', ext:'heic', tolerance:5, icc:true},
+  {id:'jp2', name:'JPEG 2000', ext:'jp2', alpha:true, icc:true},
+  {id:'jxr', name:'JPEG XR', ext:'jxr', mime:'image/vnd.ms-photo'},
+  {id:'bmp', name:'BMP', ext:'bmp', variants:[['rgb.bmp','24-bit V3'], ['rle.bmp','8-bit RLE']]},
+  {id:'ico', name:'ICO', ext:'ico', mime:'image/x-icon', alpha:true},
+  {id:'cur', name:'CUR', ext:'cur'},
+  {id:'tiff', name:'TIFF', ext:'tif', alpha:true, icc:true,
+    variants:[['lzw.tif','LZW'], ['deflate.tif','Deflate'], ['rgb16.tif','16-bit RGB']]},
+  {id:'mng', name:'MNG', ext:'mng', animation:'swap.mng'},
+  {id:'jng', name:'JNG', ext:'jng', tolerance:4},
+  {id:'qoi', name:'QOI', ext:'qoi', alpha:true},
+  {id:'tga', name:'TGA', ext:'tga', mime:'image/x-tga', alpha:true},
+  {id:'sgi', name:'SGI', ext:'sgi'},
+  {id:'xbm', name:'XBM', ext:'xbm', mime:'image/x-xbitmap', reference:'mono'},
+  {id:'ppm', name:'Netpbm PPM', ext:'ppm', mime:'image/x-portable-pixmap'},
+  {id:'pgm', name:'Netpbm PGM', ext:'pgm', mime:'image/x-portable-graymap', reference:'gray'},
+  {id:'pbm', name:'Netpbm PBM', ext:'pbm', mime:'image/x-portable-bitmap', reference:'mono'},
+  {id:'pam', name:'Netpbm PAM', ext:'pam', mime:'image/x-portable-arbitrarymap', alpha:true},
+  {id:'hdr', name:'Radiance HDR', ext:'hdr', mime:'image/vnd.radiance', tolerance:4},
+  {id:'exr', name:'OpenEXR', ext:'exr', mime:'image/x-exr', tolerance:2},
+  {id:'pfm', name:'PFM', ext:'pfm', mime:'image/x-portable-floatmap'},
+  {id:'psd', name:'Photoshop PSD', ext:'psd', mime:'image/vnd.adobe.photoshop'},
+  {id:'pcx', name:'PCX', ext:'pcx', mime:'image/x-pcx'},
+  {id:'dds', name:'DDS', ext:'dds', mime:'image/vnd-ms.dds', tolerance:8}
+];
+
+// Known answers derive from the source tiles, independent of the browser's PNG decoder.
+const chart = [[24,48,71],[0,153,172],[118,222,202],[255,237,224],
+               [252,138,50],[217,68,88],[98,65,163],[56,110,230]];
+const targets = {
+  chart,
+  alpha: chart.map((rgb, i) => rgb.concat([255,255,255,255,0,64,128,192][i])),
+  cutout: chart.map((rgb, i) => rgb.concat(i === 4 ? 0 : 255)),
+  gray: chart.map((_, i) => Array(3).fill(16 + 32*i)),
+  mono: chart.map((_, i) => Array(3).fill(i % 3 ? 255 : 0)),
+  srgb: [[14,49,73],[0,156,175],[68,225,202],[255,236,222],
+         [255,130,0],[236,49,84],[104,63,169],[31,112,238]]
+};

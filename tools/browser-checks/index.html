@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Browser checks · Images and Web APIs</title>
+  <link rel="icon" href="examples/art-small.png">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <nav class="wrap" aria-label="Browser checks">
+    <a class="brand" href="#formats">
+      <svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true">
+        <rect width="14" height="14" rx="3" fill="#16304a"/>
+        <rect x="16" width="14" height="14" rx="3" fill="#04a1ae"/>
+        <rect y="16" width="14" height="14" rx="3" fill="#72dcc4"/>
+        <rect x="16" y="16" width="14" height="14" rx="3" fill="#fb852b"/>
+      </svg>
+      Browser checks
+    </a>
+    <div class="links">
+      <a href="#formats">Image formats</a>
+      <a href="#compare">Compare</a>
+      <a href="#colour">Colour &amp; HDR</a>
+      <a href="#apis">Web APIs</a>
+    </div>
+    <button id="save" disabled>Save results</button>
+  </nav>
+</header>
+<main class="wrap">
+  <noscript>Enable JavaScript to run the image and Web API tests. You can still view the reference images below.</noscript>
+  <section id="formats">
+    <div class="intro">
+      <div>
+        <h1>Image formats</h1>
+        <p id="summary" role="status">Loading test images…</p>
+        <p>Open a row to inspect the files and compare each result with its reference.</p>
+      </div>
+      <a class="teaser" href="#compare">
+        <img src="examples/photo-small.jpg" alt="Kingfisher photograph" width="100" height="100">
+        <img src="examples/art-small.png" alt="Kingfisher illustration" width="100" height="100">
+        <span>Compare images →</span>
+      </a>
+    </div>
+    <p id="notice" hidden></p>
+    <div class="toolbar">
+      <div class="filters">
+        <label for="filter">Find</label>
+        <input type="search" id="filter" aria-label="Find a format or variant" placeholder="Format or variant">
+        <select id="scope" aria-label="Filter results">
+          <option value="all">All results</option>
+          <option value="decoded">Decoded</option>
+          <option value="failed">Any failures</option>
+          <option value="visual">Needs review</option>
+        </select>
+      </div>
+      <div class="legend">
+        <span><b class="mark pass">✓</b>Pass</span>
+        <span><b class="mark fail">×</b>Fail</span>
+        <span><b class="mark visual">?</b>Visual</span>
+        <span><b class="mark unknown">!</b>Untested</span>
+        <span><b class="mark none">–</b>No sample</span>
+      </div>
+    </div>
+    <div class="scroll" role="region" aria-label="Image format results">
+      <table>
+        <thead>
+          <tr>
+            <th scope="col"><span>Format</span></th><th scope="col"><span>Decode</span></th><th scope="col"><span>Pixels</span></th>
+            <th scope="col"><span>Alpha</span></th><th scope="col"><span>Animation</span></th><th scope="col"><span>ICC</span></th>
+            <th scope="col"><span>HDR</span></th><th scope="col"><span>Encode</span></th><th scope="col"><span>Variants</span></th>
+          </tr>
+        </thead>
+        <tbody id="results"></tbody>
+      </table>
+      <p class="empty" id="empty" hidden>No matches. Try another format or filter.</p>
+    </div>
+    <details class="notes">
+      <summary>How to read the results</summary>
+      <p>Decode checks the size of the main sample. Pixels compares the centre of eight tiles in an sRGB canvas.
+        Each file has a tolerance for rounding or compression. Alpha checks transparency and ICC checks conversion
+        from Display P3. Variants counts additional files that match, including high bit depths and alternative compression modes.</p>
+      <p>Encode checks the MIME type returned by canvas.toDataURL for this format. A fallback to PNG counts as a failure.
+        A dash means there is no test here. A failed sample can also indicate a loading error or a browser policy.</p>
+      <p>Open rows marked with a question mark to review animation or HDR by eye. A successful image load alone
+        cannot confirm motion, precision or display brightness. Your choices stay on this page until you reload it.</p>
+    </details>
+    <aside><strong>More image tests</strong>
+      <a href="https://browserimages.com/browsertest/">BrowserImages</a>
+      <a href="https://jpegxl.info/resources/jpeg-xl-test-page.html">JPEG XL test page</a>
+      <a href="https://www.w3.org/TR/png-3/">PNG specification</a>
+    </aside>
+  </section>
+
+  <section id="compare">
+    <h2>Compare images</h2>
+    <p>Look at the feather detail in the photo, then try the illustration for sharp edges and transparency.
+      Open either image to see it at full size.</p>
+    <div class="filters choices">
+      <label>Subject
+        <select id="motif"><option value="photo">Photograph</option><option value="art">Clip art</option></select>
+      </label>
+      <label>Compare PNG with
+        <select id="encoding">
+          <option value="jpg">JPEG</option><option value="webp">WebP</option>
+          <option value="avif">AVIF</option><option value="jxl">JPEG XL</option>
+        </select>
+      </label>
+    </div>
+    <div class="pair">
+      <figure>
+        <a id="open-reference" href="examples/photo.png"><img id="reference" width="512" height="512" src="examples/photo.png" alt="PNG reference"></a>
+        <figcaption id="reference-size">PNG reference</figcaption>
+      </figure>
+      <figure>
+        <a id="open-sample" href="examples/photo.jpg"><img id="sample" width="512" height="512" src="examples/photo.jpg" alt="Selected encoding"></a>
+        <figcaption id="sample-size" aria-live="polite">JPEG</figcaption>
+      </figure>
+    </div>
+    <p class="fine">Both images use the same 512 × 512 source. JPEG uses a white background. File sizes apply to these encoder settings only.</p>
+    <aside><strong>More comparisons</strong>
+      <a href="https://squoosh.app/">Squoosh</a>
+      <a href="https://jpegxl.info/">JPEG XL resources</a>
+    </aside>
+  </section>
+
+  <section id="colour">
+    <h2>Colour &amp; HDR</h2>
+    <p id="display"></p>
+    <div class="colour-row">
+      <div>
+        <h3>ICC colour conversion</h3>
+        <p>The right panel embeds a Display P3 profile. Compare the mint and violet tiles with the sRGB reference.
+          On a wide-gamut screen, colours outside sRGB may look more vivid.</p>
+      </div>
+      <figure><img src="images/srgb.png" width="192" height="96" alt="Eight sRGB colour patches"><figcaption>sRGB reference</figcaption></figure>
+      <figure><img src="images/profile.png" width="192" height="96" alt="Display P3 version of the patches"><figcaption>Display P3 · ICC</figcaption></figure>
+    </div>
+    <div class="colour-row">
+      <div>
+        <h3>Wide gamut</h3>
+        <p>Look for a faint diamond on the right. Both reds clip to the same sRGB red.
+          The guide exaggerates the difference. A visible shape alone cannot verify accurate colour management.</p>
+      </div>
+      <figure><img src="images/diamond-guide.png" width="192" height="64" alt="Orange diamond on red"><figcaption>Shape guide</figcaption></figure>
+      <figure><img src="images/diamond.png" width="192" height="64" alt="Two reds outside sRGB"><figcaption>Display P3 · ICC</figcaption></figure>
+    </div>
+    <div class="colour-row">
+      <div>
+        <h3>HDR highlights</h3>
+        <p>Six steps rise from 25 through 80, 203, 400 and 650 to 1,000 nits on the target display.
+          The guide scales them into SDR. Look for separation above the third step.
+          Tone mapping can preserve steps even on an SDR screen.</p>
+      </div>
+      <figure><img src="images/ladder.png" width="192" height="64" alt="Six steps from dark to light"><figcaption>SDR guide</figcaption></figure>
+      <figure><img id="hdr-image" src="images/pq.png" width="192" height="64" alt="HDR steps">
+        <figcaption><select id="hdr-format" aria-label="HDR test image"></select></figcaption>
+      </figure>
+    </div>
+    <aside><strong>More display tests</strong>
+      <a href="https://www.color.org/version4html/">ICC v4</a>
+      <a href="https://www.wide-gamut.com/test/">Wide Gamut</a>
+      <a href="https://jpegxl.info/resources/hdr-test-page.html">HDR test page</a>
+      <a href="https://www.w3.org/TR/css-color-hdr/">CSS Color HDR</a>
+    </aside>
+  </section>
+
+  <section id="apis">
+    <h2>Web APIs</h2>
+    <p>Checks labelled “Exposed” only look for the interface. WebGL checks a pixel and WebGPU requests an adapter. Browser settings and the page origin can affect results.
+      No device chooser or permission prompt is opened.</p>
+    <div id="api-list"></div>
+    <aside><strong>More API tests</strong>
+      <a href="https://webglreport.com/">WebGL Report</a>
+      <a href="https://webgpureport.org/">WebGPU Report</a>
+      <a href="https://wpt.fyi/">Web Platform Tests</a>
+    </aside>
+  </section>
+  <footer>
+    <p>Checks run locally. Save results to keep a JSON copy for comparison.</p>
+    <p id="agent"></p>
+  </footer>
+</main>
+<script src="formats.js"></script>
+<script src="checks.js"></script>
+<script src="apis.js"></script>
+</body>
+</html>
