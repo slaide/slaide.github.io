@@ -153,6 +153,9 @@ function inspect() {
     apiToggle?.click();
     const expanded = apiToggle?.getAttribute('aria-expanded') === 'true' &&
       get(apiToggle.getAttribute('aria-controls')).innerText;
+    const manual = get('details-jpeg').querySelector('.review');
+    manual.value = 'pass';
+    manual.dispatchEvent(new Event('change'));
     get('save').click();
     const saved = await (await fetch(download)).json();
     const review = saved.images.gif.find(check => check.group === 'animation');
@@ -193,10 +196,67 @@ function inspect() {
       link.click();
       hdrChoices[link.dataset.hdr] = {
         source:get('hdr-image').getAttribute('src'), selection:get('hdr-format').value,
+        reading:get('hdr-reading')?.textContent,
         note:get('hdr-info')?.textContent
       };
     }
+    const strips = Object.values(saved.images).flat().filter(c => c.group === 'hdr');
+    const gainReview = strips.find(c => c.file === 'gain.jpg');
+    const probes = Object.fromEntries(strips.map(c => [c.file,c.canvas]));
+    const probeCases = {};
+    if (typeof inspectStrip === 'function') {
+      const wrongSize = {file:'chart.png',group:'hdr'};
+      await loadSample(wrongSize);
+      probeCases.size = wrongSize.canvas;
+      // Supply known sRGB samples to the actual reader. No HDR panel is needed.
+      const original = HTMLCanvasElement.prototype.getContext;
+      const base = [98,168,255,255,255,255];
+      const encode = v => 1.055 * v ** (1/2.4) - .055;
+      const peak = 1000/203;
+      function run(left, right, floats = false, change) {
+        const values = floats ? new Float16Array(384*4) : new Uint8ClampedArray(384*4);
+        [...left,...right].forEach((v,i) => {
+          values.set([v,v,v,floats ? 1 : 255],4*(16+32*i));
+        });
+        if (change) change(values);
+        HTMLCanvasElement.prototype.getContext = function(_,opts) {
+          if (!floats && opts?.colorType) throw new TypeError('Only 8-bit');
+          return {
+            drawImage() {},
+            getImageData(x,y,w,h,settings) {
+              if (settings && !floats) throw new TypeError('Only 8-bit');
+              if (x !== 0 || y !== 32 || w !== 384 || h !== 1) throw Error('Wrong sample row');
+              return {data:values};
+            }
+          };
+        };
+        return inspectStrip({},true);
+      }
+      try {
+        const white = base.map(v => v/255);
+        const first = white.slice(0,3);
+        const levels = room => first.concat([108,186,255].map(v=>encode(room ** (v/255))));
+        probeCases.full = run(white,levels(peak),true);
+        probeCases.partial = run(white,levels(2),true);
+        probeCases.equal = run(base,base);
+        probeCases.mapped = run([60,98,148,148,148,148],[60,98,148,167,180,192]);
+        probeCases.merged = run([60,98,148,148,148,148],[60,98,148,167,192,192]);
+        probeCases.unrelated = run(white,[0,...levels(2).slice(1)],true);
+        probeCases.coloured = run(white,levels(2),true,p=>{p[4*368+1]=1;});
+        probeCases.transparent = run(white,levels(2),true,p=>{p[4*16+3]=0;});
+        probeCases.curve = run(white,first.concat([1.01,1.1,encode(peak)]),true);
+        probeCases.invalid = run(white,levels(2),true,p=>{p[4*304]=NaN;});
+        HTMLCanvasElement.prototype.getContext = () => ({drawImage(){},getImageData(){throw Error('blocked');}});
+        probeCases.blocked = inspectStrip({},true);
+        HTMLCanvasElement.prototype.getContext = () => null;
+        probeCases.missing = inspectStrip({},true);
+      } finally {
+        HTMLCanvasElement.prototype.getContext = original;
+      }
+    }
     const gainStrip = [...document.querySelectorAll('#gain-maps figure')].map(figure => ({
+      state:figure.querySelector('.strip-reading')?.dataset.state,
+      reading:figure.querySelector('.strip-reading')?.textContent,
       name:figure.querySelector('figcaption').textContent,
       sample:figure.querySelector('img').getAttribute('src'),
       link:figure.querySelector('a').getAttribute('href')
@@ -215,7 +275,7 @@ function inspect() {
       get('scan-pads').click();
       padTest.empty = get('pad-status').innerText;
     }
-    const result = {gainStrip, padTest, gamepads:saved.gamepads, expanded, language, tileGap, apiRows, apis:saved.apis, deviceCalls:window.deviceCalls, help, hdrGuide, clipped, simulated, hdrChoices, display, comparison, rows, matches, details, verdict, tableOverflow, wrong, review, api, pairs, text: document.body.innerText,
+    const result = {probeCases,probes,gainReview,gainStrip, padTest, gamepads:saved.gamepads, expanded, language, tileGap, apiRows, apis:saved.apis, deviceCalls:window.deviceCalls, help, hdrGuide, clipped, simulated, hdrChoices, display, comparison, rows, matches, details, verdict, tableOverflow, wrong, review, api, pairs, text: document.body.innerText,
       reference: get('reference').getAttribute('src'), sample: get('sample').getAttribute('src'),
       links: [...document.links].map(a => a.getAttribute('href'))};
     const output = document.createElement('output');
@@ -575,4 +635,45 @@ test('all four ISO gain map strips appear together with a direct link to each fi
   for (const strip of gainStrip) assert.equal(strip.link,strip.sample);
   assert.match(display,/ISO 21496-1/);
   assert.match(display,/headroom/);
+});
+
+test('gain maps and direct HDR keep canvas evidence separate from visual review in JSON and the page', () => {
+  const {probes, gainStrip, gainReview, hdrChoices, rows, details} = results();
+  assert.equal(gainReview.review,true);
+  assert.equal(gainReview.state,'pass');
+  assert.equal(Object.keys(probes).length,9);
+  for (const [file,canvas] of Object.entries(probes)) {
+    assert.ok(['detected','inconclusive','unavailable'].includes(canvas.state),file);
+    assert.ok(canvas.note.length > 10);
+    assert.match(hdrChoices[file].reading, /Canvas/);
+    if (canvas.left) {
+      assert.equal(canvas.left.length,6);
+      assert.equal(canvas.right.length,6);
+      assert.ok(['float16','unorm8'].includes(canvas.precision));
+    }
+  }
+  for (const strip of gainStrip) {
+    const canvas = probes[strip.sample.slice(7)];
+    assert.equal(strip.state,canvas.state);
+    assert.ok(strip.reading.includes(canvas.note));
+  }
+  assert.ok(probes['gain.jpg'].left);
+  assert.match(details,/Canvas/);
+  assert.equal(rows.jpeg.hdr,'visual');
+  assert.equal(rows.png.hdr,'visual');
+});
+
+test('the gain probe checks controls, step order and the full or partial linear gain curve', () => {
+  const {probeCases:c} = results();
+  for (const id of ['full','partial','mapped']) assert.equal(c[id]?.state,'detected',id);
+  assert.equal(c.full.precision,'float16');
+  assert.equal(c.mapped.precision,'unorm8');
+  assert.deepEqual(c.mapped.right,[60,98,148,167,180,192]);
+  for (const id of ['equal','merged','unrelated','coloured','transparent','curve','invalid','blocked','missing']) {
+    assert.equal(c[id]?.state,'inconclusive',id);
+  }
+  assert.equal(c.size.state,'unavailable');
+  assert.match(c.size.note,/Expected 384/);
+  assert.match(c.equal.note,/match/i);
+  assert.match(c.blocked.note,/read|blocked/i);
 });

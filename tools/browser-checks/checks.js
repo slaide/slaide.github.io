@@ -21,6 +21,8 @@ const columns = ['decode','pixels','alpha','animation','icc','hdr','encode','var
 const reports = {};
 const rows = [];
 const imageJobs = [];
+const hdrChecks = new Map();
+const gainFigures = new Map();
 
 function sample(format, group, file, label, reference, tolerance) {
   const check = {group, file, label, reference, tolerance, state:'pending', note:'Loading…'};
@@ -31,6 +33,98 @@ function sample(format, group, file, label, reference, tolerance) {
 function record(check, state, note) {
   check.state = state;
   check.note = note;
+}
+
+// Sample the image as drawn by canvas. The compositor can use a different
+// rendition when it draws the same <img>. Keep this evidence separate from
+// the user's visual verdict, including when a browser silently ignores float16.
+function inspectStrip(image, gain) {
+  const result = {state:'inconclusive'};
+  function finish(note) {
+    result.note = note;
+    return result;
+  }
+  try {
+    const canvas = document.createElement('canvas');
+    canvas.width = 384;
+    canvas.height = 64;
+    let ctx;
+    try { ctx = canvas.getContext('2d',{colorSpace:'srgb',colorType:'float16'}); } catch {}
+    if (!ctx) ctx = canvas.getContext('2d');
+    if (!ctx) return finish('No 2D canvas is available.');
+    if (canvas.configureHighDynamicRange) {
+      try { canvas.configureHighDynamicRange({mode:'extended'}); } catch {}
+    }
+    ctx.drawImage(image,0,0);
+    let row;
+    try {
+      row = ctx.getImageData(0,32,384,1,{colorSpace:'srgb',pixelFormat:'rgba-float16'});
+    } catch {
+      row = ctx.getImageData(0,32,384,1);
+    }
+    const data = row.data;
+    const floating = typeof Float16Array === 'function' && data instanceof Float16Array;
+    if (!floating && !(data instanceof Uint8ClampedArray)) return finish('Unrecognised canvas pixel format.');
+    result.precision = floating ? 'float16' : 'unorm8';
+    const white = floating ? 1 : 255;
+    const eps = floating ? 0.003 : 1;
+    const samples = [];
+    for (let i = 0; i < 12; ++i) {
+      const offset = (16 + 32*i)*4;
+      const [r,g,b,a] = data.slice(offset,offset+4);
+      if (a !== white || ![r,g,b].every(Number.isFinite) || Math.max(r,g,b) - Math.min(r,g,b) > eps) {
+        return finish('Expected twelve opaque neutral patches.');
+      }
+      samples.push(g);
+    }
+    const left = result.left = samples.slice(0,6);
+    const right = result.right = samples.slice(6);
+    const same = (v,i) => Math.abs(v - left[i]) <= eps;
+    if (!(left[1] > left[0]+eps && left[2] > left[1]+eps) ||
+        left.slice(3).some(v => Math.abs(v-left[2]) > eps) || !right.slice(0,3).every(same)) {
+      return finish('The unchanged reference patches differ from the chart.');
+    }
+    if (right.every(same)) return finish(gain ? 'Both halves match. Canvas may show only the SDR base.' :
+      'Both halves match. The highlights may have been clipped.');
+    if (right.slice(3).some((v,i) => v <= right[i+2]+eps || v <= left[i+3]+eps)) {
+      return finish('Canvas did not preserve three distinct highlight steps.');
+    }
+
+    // Only try to verify the gain curve if canvas exposes the unscaled sRGB
+    // base and extended highlights. The brightest step gives the applied gain.
+    if (gain && floating && right[5] > 1+eps &&
+        [98/255,168/255,1].every(same)) {
+      const linear = v => ((v+.055)/1.055)**2.4;
+      const peak = linear(right[5]);
+      const matches = [108,186].every((code,i) =>
+        Math.abs(linear(right[3+i]) / peak**(code/255) - 1) <= 0.01);
+      if (!matches || peak > 1000/203*1.01) return finish('The steps differ from the ISO curve. Tone mapping can change their spacing.');
+      result.state = 'detected';
+      return finish('Gain curve matches at ' + peak.toFixed(2) + '× reference white.');
+    }
+    result.state = 'detected';
+    return finish('Three brighter steps on the right. The exact curve cannot be measured here.');
+  } catch {
+    return finish('Canvas pixel readback is unavailable.');
+  }
+}
+
+function showReading(host, check) {
+  host.textContent = '';
+  if (!check || !check.canvas) return;
+  const {state,note,left,right,precision} = check.canvas;
+  const detected = check.file.startsWith('gain.') ? 'Gain steps detected' : 'HDR steps detected';
+  const label = {detected, inconclusive:'Inconclusive', unavailable:'Image unavailable'}[state];
+  host.dataset.state = state;
+  const depth = precision === 'float16' ? 'Float16' : '8-bit';
+  host.appendChild(element('strong','','Canvas · ' + label));
+  host.appendChild(document.createTextNode(' · ' + note));
+  if (left) {
+    const read = side => side.slice(3).map(v => precision === 'float16' ? v.toFixed(3) : v).join(' / ');
+    const values = element('div','strip-values');
+    values.append(element('span','',depth + ' · Left ' + read(left)), element('span','','Right ' + read(right)));
+    host.appendChild(values);
+  }
 }
 
 function inspectPixels(image, check) {
@@ -66,7 +160,8 @@ function inspectPixels(image, check) {
 // Load each file independently. Missing canvas support must not hide a successful decode.
 function loadSample(check, decode) {
   return new Promise(resolve => {
-    const image = new Image();
+    const figure = gainFigures.get(check.file);
+    const image = figure ? figure.image : new Image();
     const hdr = check.group === 'hdr';
     const width = hdr ? 384 : 64;
     const height = hdr ? 64 : 32;
@@ -83,6 +178,14 @@ function loadSample(check, decode) {
           'The top and bottom rows should swap every half second.');
       } else {
         inspectPixels(image, check);
+      }
+      if (hdr) {
+        check.canvas = state === 'pass' ? inspectStrip(image,check.file.startsWith('gain.')) : {state:'unavailable',note};
+        if (figure) {
+          figure.strip.hidden = state !== 'pass';
+          showReading(figure.reading,check);
+        }
+        if (byId('hdr-format').value === check.file) showReading(byId('hdr-reading'),check);
       }
       resolve();
     }
@@ -123,6 +226,7 @@ function enqueue(f) {
   imageJobs.push(() => loadSample(pixels, decode));
   function extra(group, name, label, reference, tolerance, purpose) {
     const check = sample(f,group,name,label,reference,tolerance);
+    if (group === 'hdr') hdrChecks.set(name,check);
     if (purpose) check.purpose = purpose;
     imageJobs.push(() => loadSample(check));
   }
@@ -213,6 +317,11 @@ function showDetails(row) {
     const line = element('div','test-line');
     const title = checkTitle(check);
     const note = element('div','note',check.note);
+    if (check.canvas) {
+      const reading = element('div','strip-reading');
+      showReading(reading,check);
+      note.appendChild(reading);
+    }
     if (check.state === 'visual' || check.review) {
       const choice = element('select','review');
       choice.setAttribute('aria-label', row.format.name + ' ' + check.label);
@@ -369,6 +478,7 @@ function selectHDR() {
   const file = byId('hdr-format').value;
   const image = byId('hdr-image');
   const info = byId('hdr-info');
+  showReading(byId('hdr-reading'),hdrChecks.get(file));
   if (file.startsWith('gain.')) {
     const format = formats.find(f => f.ext === file.split('.')[1]).name;
     info.textContent = format + ' starts with identical SDR halves. The ISO gain map boosts only the right highlights to fit the available headroom. It can keep them distinct when PQ or HLG steps merge. If the halves match, the browser may be showing only the SDR base.';
@@ -405,14 +515,11 @@ for (const id of ['jpeg','avif','heic','jxl']) {
   image.alt = format.name + ' · SDR base on the left and ISO gain map highlights on the right';
   image.width = 384;
   image.height = 64;
-  image.onerror = () => {
-    strip.hidden = true;
-    figure.appendChild(element('div','strip-error','This browser could not display the file.'));
-  };
+  const reading = element('div','strip-reading','Checking canvas…');
   strip.appendChild(image);
-  figure.append(caption,strip);
+  figure.append(caption,strip,reading);
   byId('gain-strips').appendChild(figure);
-  image.src = src;
+  gainFigures.set(file,{image,strip,reading});
 }
 byId('agent').textContent = navigator.userAgent;
 byId('display').textContent = displayInfo();

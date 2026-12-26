@@ -82,8 +82,18 @@ dependency on those tools.
 The generator encodes the same two rasters and [ISO 21496-1 metadata](https://www.iso.org/standard/86775.html)
 in four containers. The map is neutral except for the last three steps. It
 spans log2(1000/203) stops with a linear gain curve and zero offsets.
-All four samples are visual tests. Loading a valid SDR base alone cannot
-prove that the browser applied the map.
+Each HDR entry in the downloaded JSON keeps the visual verdict in `state`
+and a separate `canvas` result. The latter records detection, an inconclusive
+reading or an unavailable image, and the two sets of six green-channel
+samples when readback succeeds. The test requests floating-point sRGB and
+falls back to 8-bit readback. It checks opacity, neutral colours, the common
+first three patches, the left plateau and three rising highlights. When
+extended samples preserve the SDR reference levels, the last linear value
+P predicts the other two as P^(108/255) and P^(186/255) within 1%. A
+tone-mapped canvas can show the pattern without preserving this ratio.
+Equal halves can mean either an SDR rendition or no headroom. Canvas and
+the displayed image may differ, so a visual review is always available
+for a loaded strip.
 
 * JPEG uses two images, an MPF directory and APP2 metadata.
 * AVIF and HEIC use a HEIF `tmap` item referencing the SDR base and

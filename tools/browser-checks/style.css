@@ -176,9 +176,18 @@ figcaption { font-size: 14px; font-weight: 570; margin-top: 8px; }
 .strip { position: relative; }
 .strip img { max-height: 122px; aspect-ratio: 6; }
 .strip::after { content: ""; position: absolute; top: 0; bottom: 0; left: 50%; width: 6px; margin-left: -3px; background: #102838; }
-#hdr-error, .strip-error { color: #ffdda2; font-size: 13px; }
+#hdr-error { color: #ffdda2; font-size: 13px; }
 #gain-strips img { max-height: 64px; }
-#gain-strips figure { margin-top: 10px; }
+#gain-strips figure { margin-top: 18px; }
+.strip-reading { margin: 6px 0 10px; font-size: 13px; overflow-wrap: anywhere; }
+.strip-reading strong { font-weight: 650; }
+.strip-values { display: flex; flex-wrap: wrap; column-gap: 1.25em; font-variant-numeric: tabular-nums; }
+.strips .strip-values { column-gap: 0; }
+.strips .strip-values span { flex: 1 1 210px; }
+.strips .strip-reading { color: #c1d5e2; }
+.strips .strip-reading strong { color: #ffdda2; }
+.strips .strip-reading[data-state=detected] strong { color: #81ebd7; }
+.strips .strip-reading[data-state=unavailable] strong { color: #ffb6ac; }
 .api-group { margin-top: 20px; background: white; border-radius: 10px; border: 1px solid #dce5eb; padding: 0 20px 4px; }
 .api-group h3 { margin: 14px 0 10px; }
 .api {
