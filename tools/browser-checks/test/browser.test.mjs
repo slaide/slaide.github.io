@@ -158,6 +158,29 @@ function inspect() {
     manual.dispatchEvent(new Event('change'));
     get('save').click();
     const saved = await (await fetch(download)).json();
+    const exports = {};
+    for (const [id,checks] of Object.entries(saved.images))
+      exports[id] = checks.find(c => c.group === 'encode');
+    // Keep MIME and valid base64 while changing one property at a time.
+    const exportFailures = {};
+    const serialize = HTMLCanvasElement.prototype.toDataURL;
+    try {
+      const blank = document.createElement('canvas');
+      blank.width = 64;
+      blank.height = 32;
+      const png = blank.toDataURL();
+      const small = document.createElement('canvas').toDataURL();
+      for (const [why, url] of [['signature',png.replace('image/png','image/jpeg')], ['pixels',png], ['size',small]]) {
+        HTMLCanvasElement.prototype.toDataURL = () => url;
+        const id = why === 'signature' ? 'jpeg' : 'png';
+        const check = {group:'encode',reference:'chart',tolerance:0};
+        await encode(formats.find(f => f.id === id),check);
+        exportFailures[why] = check;
+      }
+    } finally {
+      HTMLCanvasElement.prototype.toDataURL = serialize;
+    }
+    const variants = Object.fromEntries(['qoi','exr','pfm','psd','pcx','dds'].map(id => [id, saved.images[id]]));
     const review = saved.images.gif.find(check => check.group === 'animation');
     const api = saved.apis.WebGPU;
     const apiRows = [...get('api-list').querySelectorAll('.api')].map(line => ({
@@ -275,7 +298,7 @@ function inspect() {
       get('scan-pads').click();
       padTest.empty = get('pad-status').innerText;
     }
-    const result = {probeCases,probes,gainReview,gainStrip, padTest, gamepads:saved.gamepads, expanded, language, tileGap, apiRows, apis:saved.apis, deviceCalls:window.deviceCalls, help, hdrGuide, clipped, simulated, hdrChoices, display, comparison, rows, matches, details, verdict, tableOverflow, wrong, review, api, pairs, text: document.body.innerText,
+    const result = {variants,exports,exportFailures,probeCases,probes,gainReview,gainStrip, padTest, gamepads:saved.gamepads, expanded, language, tileGap, apiRows, apis:saved.apis, deviceCalls:window.deviceCalls, help, hdrGuide, clipped, simulated, hdrChoices, display, comparison, rows, matches, details, verdict, tableOverflow, wrong, review, api, pairs, text: document.body.innerText,
       reference: get('reference').getAttribute('src'), sample: get('sample').getAttribute('src'),
       links: [...document.links].map(a => a.getAttribute('href'))};
     const output = document.createElement('output');
@@ -327,6 +350,52 @@ test('the format table checks real pixels, alpha, colour and canvas encoders', (
   assert.equal(rows.jpeg.alpha, 'none');
   assert.equal(rows.gif.encode, 'fail', 'PNG fallback must not count as GIF');
   assert.deepEqual([...missing], []);
+});
+
+test('additional image checks run independently and reach the saved report', () => {
+  const {variants,rows} = results();
+  const expected = {
+    qoi:['runs'], exr:['float','rle','zips','zip'], pfm:['little','gray','scale'],
+    psd:['raw','rgb16','gray','cmyk','zip','predict'], pcx:['mono','planar','raw','indexed'],
+    dds:['rgba','cutout','bc2','bc3','bc4','bc5','dx10','mips']
+  };
+  for (const [id,names] of Object.entries(expected)) {
+    const files = variants[id].filter(check => check.group === 'variants');
+    assert.deepEqual(files.map(c=>c.file).sort(),names.map(name=>name+'.'+id).sort(),id);
+    assert.ok(files.every(c => c.purpose && c.reference && c.state !== 'pending'));
+    assert.notEqual(rows[id].variants, 'none');
+    for (const {file,reference} of files) {
+      assert.ok(existsSync(join(root,'images',file)),file);
+      assert.ok(existsSync(join(root,'images',reference+'.png')),reference);
+    }
+  }
+  for (const id of ['exr','psd','dds']) assert.notEqual(rows[id].alpha,'none');
+  assert.notEqual(rows.psd.icc,'none');
+});
+
+test('canvas exports verify type, signature, dimensions and eight pixels without saving the data URL', () => {
+  const {exports, pairs} = results();
+  assert.equal(Object.values(exports).filter(Boolean).length,29);
+  for (const id of ['png','jpeg','webp']) {
+    const check = exports[id];
+    assert.equal(check.state,'pass',check.note);
+    assert.equal(check.export.type,'image/'+id);
+    assert.equal(check.export.signature,true);
+    assert.deepEqual([check.export.width,check.export.height],[64,32]);
+    assert.match(check.note,/8 tiles matched/);
+    assert.doesNotMatch(JSON.stringify(check),/base64,/);
+  }
+  assert.ok(pairs.some(([actual,reference]) => actual.startsWith('data:image/png;') && reference.endsWith('chart.png')));
+  assert.equal(exports.gif.export.type,'image/png');
+  assert.equal(exports.gif.state,'fail');
+});
+
+test('a mislabeled file, wrong dimensions and wrong pixels each fail canvas export', () => {
+  const {exportFailures} = results();
+  for (const check of Object.values(exportFailures)) assert.equal(check.state,'fail');
+  assert.match(exportFailures.signature.note,/signature/i);
+  assert.match(exportFailures.size.note,/64 × 32/);
+  assert.match(exportFailures.pixels.note,/Tile 1 expected/);
 });
 
 test('format details and search expose separate variants', () => {
@@ -438,12 +507,12 @@ test('the PQ and HLG test files carry both sets of luminances in one HDR signal'
 
 test('each HDR row opens its own full-size test with the correct explanation', () => {
   const {hdrChoices} = results();
-  const files = ['pq.png','hlg.png','gain.jpg','pq.avif','hlg.avif','pq.jxl','gain.avif','gain.heic','gain.jxl'];
+  const files = ['pq.png','hlg.png','gain.jpg','pq.avif','hlg.avif','pq.jxl','gain.avif','gain.heic','gain.jxl','linear.exr','linear.pfm'];
   assert.equal(Object.keys(hdrChoices).length, files.length);
   for (const file of files) {
     assert.equal(hdrChoices[file].source, 'images/' + file);
     assert.equal(hdrChoices[file].selection, file);
-    assert.match(hdrChoices[file].note, file.startsWith('gain.') ? /headroom/ : file.startsWith('hlg') ? /HLG/ : /PQ/);
+    assert.match(hdrChoices[file].note, file.startsWith('gain.') ? /headroom/ : file.startsWith('hlg') ? /HLG/ : file.startsWith('linear.') ? /linear.*203/i : /PQ/);
   }
 });
 
@@ -641,7 +710,7 @@ test('gain maps and direct HDR keep canvas evidence separate from visual review 
   const {probes, gainStrip, gainReview, hdrChoices, rows, details} = results();
   assert.equal(gainReview.review,true);
   assert.equal(gainReview.state,'pass');
-  assert.equal(Object.keys(probes).length,9);
+  assert.equal(Object.keys(probes).length,11);
   for (const [file,canvas] of Object.entries(probes)) {
     assert.ok(['detected','inconclusive','unavailable'].includes(canvas.state),file);
     assert.ok(canvas.note.length > 10);

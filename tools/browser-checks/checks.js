@@ -158,7 +158,7 @@ function inspectPixels(image, check) {
 }
 
 // Load each file independently. Missing canvas support must not hide a successful decode.
-function loadSample(check, decode) {
+function loadSample(check, decode, source) {
   return new Promise(resolve => {
     const figure = gainFigures.get(check.file);
     const image = figure ? figure.image : new Image();
@@ -179,6 +179,10 @@ function loadSample(check, decode) {
       } else {
         inspectPixels(image, check);
       }
+      if (check.export) {
+        const size = state === 'pass' ? check.export.width + ' × ' + check.export.height + '. ' : '';
+        check.note = 'Type and signature matched. ' + size + check.note;
+      }
       if (hdr) {
         check.canvas = state === 'pass' ? inspectStrip(image,check.file.startsWith('gain.')) : {state:'unavailable',note};
         if (figure) {
@@ -189,8 +193,14 @@ function loadSample(check, decode) {
       }
       resolve();
     }
-    image.onerror = () => finish('fail', 'The image did not load.');
+    image.onerror = () => check.export ?
+      finish('unknown','Could not reopen the export to check pixels.') :
+      finish('fail','The image did not load.');
     image.onload = () => {
+      if (check.export) {
+        check.export.width = image.naturalWidth;
+        check.export.height = image.naturalHeight;
+      }
       const size = image.naturalWidth + ' × ' + image.naturalHeight;
       if (image.naturalWidth !== width || image.naturalHeight !== height) {
         finish('fail', 'Expected ' + width + ' × ' + height + '. Got ' + size + '.');
@@ -198,23 +208,47 @@ function loadSample(check, decode) {
         finish('pass', 'Loaded at ' + size + '.');
       }
     };
-    image.src = 'images/' + check.file;
+    image.src = source || 'images/' + check.file;
   });
 }
 
-function encode(format) {
-  const mime = format.mime || 'image/' + format.id;
-  const check = sample(format,'encode',null,'Canvas export · ' + mime);
+// Keep the generated preview out of reports and the JSON download.
+const exportPreviews = new Map();
+function exportMime(format) {
+  return format.mime || 'image/' + format.id;
+}
+
+function encode(format, check) {
+  const mime = exportMime(format);
+  const evidence = check.export = {requested:mime};
   try {
     const canvas = document.createElement('canvas');
-    canvas.width = canvas.height = 8;
-    if (!canvas.toDataURL) return record(check, 'unknown', 'No canvas export API.');
-    const data = canvas.toDataURL(mime);
-    const match = /^data:([^;,]+);base64,.+/i.exec(data);
-    const type = match ? match[1].toLowerCase() : '';
-    record(check, type === mime ? 'pass' : 'fail', type ? 'Returned ' + type + '.' : 'No encoded data.');
+    canvas.width = 64;
+    canvas.height = 32;
+    if (!canvas.toDataURL) return record(check,'unknown','No canvas export API.');
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return record(check,'unknown','No 2D canvas is available.');
+    // Draw known colours directly so this test does not depend on loading a PNG.
+    targets[check.reference].forEach((rgb,i) => {
+      ctx.fillStyle = 'rgb(' + rgb.join(',') + ')';
+      ctx.fillRect(16*(i%4),16*(i>>2),16,16);
+    });
+    const data = canvas.toDataURL(mime,1);
+    const prefix = /^data:([^;,]+);base64,/i.exec(data);
+    evidence.type = prefix ? prefix[1].toLowerCase() : '';
+    if (!prefix || prefix[0].length === data.length) return record(check,'fail','No encoded data.');
+    if (evidence.type !== mime) return record(check,'fail','Requested ' + mime + '. Returned ' + evidence.type + '.');
+    if (typeof atob !== 'function') return record(check,'unknown','The type matched but base64 readback is unavailable.');
+    let bytes;
+    try { bytes = atob(data.slice(prefix[0].length)); }
+    catch { return record(check,'fail','The returned base64 data is invalid.'); }
+    evidence.bytes = bytes.length;
+    evidence.signature = hasImageSignature(format.id,bytes);
+    if (!evidence.signature) return record(check,'fail','The file signature does not match ' + mime + '.');
+    exportPreviews.set(check,data);
+    return loadSample(check,null,data);
   } catch (error) {
-    record(check,'unknown',error.message);
+    record(check,'unknown','Canvas export unavailable. ' + error.message);
   }
 }
 
@@ -242,13 +276,19 @@ function enqueue(f) {
   for (const [name,label,purpose,reference='chart',tolerance=f.tolerance || 0] of f.variants || []) {
     extra('variants',name,label,reference,tolerance,purpose);
   }
-  if (f.id !== 'cur') encode(f);
+  if (f.id !== 'cur') {
+    const mime = exportMime(f);
+    const tolerance = f.id === 'webp' ? 6 : f.tolerance || 0;
+    const check = sample(f,'encode',null,'Canvas export · ' + mime,f.reference || 'chart',tolerance);
+    imageJobs.push(() => encode(f,check));
+  }
 }
 
-function preview(file, label) {
+function preview(file, label, url) {
   const link = element('a','tile');
-  link.href = 'images/' + file;
-  link.title = 'Open ' + file;
+  link.href = url || 'images/' + file;
+  if (url) link.download = file;
+  link.title = (url ? 'Download ' : 'Open ') + file;
   const img = element('img');
   img.alt = label;
   img.src = link.href;
@@ -276,7 +316,7 @@ const purposes = {
   alpha:'The bottom row should progress from clear to 75% opaque.',
   animation:'Watch the sample for movement. The reference stays still.',
   icc:'Apply the embedded profile before reading the colours in sRGB.',
-  encode:'Request this MIME type from a canvas and check the returned type.'
+  encode:'Export eight tiles, verify the MIME type and file signature, then reopen the file and compare the pixels.'
 };
 
 function checkTitle(check) {
@@ -342,7 +382,10 @@ function showDetails(row) {
     }
     // Never use the file under test as its own visual reference.
     const reference = check.reference + (check.file === check.reference + '.png' ? '.svg' : '.png');
-    line.append(title, check.file ? preview(check.file,'Sample') : element('span','','–'),
+    const url = exportPreviews.get(check);
+    const sample = url ? preview('canvas.' + row.format.ext,'Canvas export',url) :
+      check.file ? preview(check.file,'Sample') : element('span','','–');
+    line.append(title, sample,
       check.reference ? preview(reference,'Reference') : element('span','','–'), note);
     host.appendChild(line);
   }
@@ -439,7 +482,7 @@ async function runImages() {
   filterRows();
   const passed = key => rows.filter(row => row.cells[key].getAttribute('data-state') === 'pass').length;
   byId('summary').textContent = passed('decode') + ' of ' + rows.length + ' formats decoded · ' +
-    passed('pixels') + ' pixel matches';
+    passed('pixels') + ' pixel matches · ' + passed('encode') + ' exports verified';
 }
 
 // Byte lengths of the checked-in encodings. Switching never fetches a
@@ -482,6 +525,8 @@ function selectHDR() {
   if (file.startsWith('gain.')) {
     const format = formats.find(f => f.ext === file.split('.')[1]).name;
     info.textContent = format + ' starts with identical SDR halves. The ISO gain map boosts only the right highlights to fit the available headroom. It can keep them distinct when PQ or HLG steps merge. If the halves match, the browser may be showing only the SDR base.';
+  } else if (file.startsWith('linear.')) {
+    info.textContent = 'This chart stores relative linear light. For this test 1.0 represents 203 nits and the brightest patch is 4.93 times that value. A browser may clip the preview at white or apply its own display transform.';
   } else if (file.startsWith('hlg')) {
     info.textContent = 'HLG encodes relative light levels. The labels assume a 1,000-nit display with system gamma 1.2. The same signal can look different on a dimmer screen.';
   } else {

@@ -6,6 +6,7 @@ import {tmpdir} from 'node:os';
 import {fileURLToPath} from 'node:url';
 import {join} from 'node:path';
 import {crc32, deflateSync} from 'node:zlib';
+import {palette, colours, opacity, steps, linear} from './patterns.mjs';
 
 process.chdir(fileURLToPath(new URL('../images/', import.meta.url)));
 const work = mkdtempSync(join(tmpdir(), 'charts-'));
@@ -17,8 +18,6 @@ const avif = (...args) => run('avifenc', '-j', '2', '-s', '8', ...args);
 const jxl = (...args) => run('cjxl', '--num_threads=2', '-d', '0', ...args);
 const jpg = (source, dest, ...args) => run('cjpeg', '-quality', '100', ...args, '-outfile', dest, source);
 const byte = x => Math.round(Math.min(1, Math.max(0, x)) * 255);
-const palette = ['183047', '0099ac', '76deca', 'ffede0', 'fc8a32', 'd94458', '6241a3', '386ee6'];
-const colours = palette.map(c => [...Buffer.from(c, 'hex')]);
 
 function raster(width, height, pixel) {
   const values = [];
@@ -35,7 +34,7 @@ function tiles(file, fn) {
 }
 
 tiles('png24:chart.png', i => [...colours[i], 255]);
-tiles('png32:alpha.png', i => [...colours[i], [255, 255, 255, 255, 0, 64, 128, 192][i]]);
+tiles('png32:alpha.png', i => [...colours[i], opacity[i]]);
 tiles('png32:cutout.png', i => [...colours[i], i === 4 ? 0 : 255]);
 tiles('png24:mono.png', i => Array(3).fill((i % 3) ? 255 : 0).concat(255));
 tiles('png24:gray.png', i => Array(3).fill(16 + 32*i).concat(255));
@@ -47,7 +46,7 @@ write('chart.svg', '<svg xmlns="http://www.w3.org/2000/svg" width="64" height="3
 const svg = read('chart.svg', 'utf8');
 write('cutout.svg', svg.replace('fill="#' + palette[4] + '"', 'fill="none"'));
 write('alpha.svg', svg.replace(/fill="#(.*?)"/g, (attr, c) =>
-  attr + ' fill-opacity="' + [1,1,1,1,0,64/255,128/255,192/255][palette.indexOf(c)] + '"'));
+  attr + ' fill-opacity="' + (opacity[palette.indexOf(c)]/255) + '"'));
 write('swap.svg', svg.replace(/fill="#(.*?)"\/>/g, (attr, c) =>
   'fill="#' + c + '"><animate attributeName="fill" calcMode="discrete" dur="1s" ' +
   'repeatCount="indefinite" values="#' + c + ';#' + palette[(palette.indexOf(c)+4)%8] + '"/></rect>'));
@@ -119,7 +118,6 @@ for (const ext of ['jpg', 'webp', 'tif', 'heic']) {
 }
 avif('-l', 'profile.png', 'profile.avif');
 jxl('profile.png', 'profile.jxl');
-const linear = v => v <= .04045 ? v/12.92 : ((v+.055)/1.055)**2.4;
 const srgb = v => byte(v <= .0031308 ? 12.92*v : 1.055*v**(1/2.4) - .055);
 const expected = colours.map(rgb => {
   const [r,g,b] = rgb.map(v => linear(v/255));
@@ -160,8 +158,6 @@ for (const name of ['diamond-clipped', 'diamond-guide', 'diamond']) {
 // The left half is the sRGB rendition, limited to diffuse white. Encode
 // both halves together so the browser applies one display transform.
 // The sRGB guide scales the *whole pair* by the same peak in linear light.
-const hdr = [25, 80, 203, 400, 650, 1000];
-const steps = [...hdr.map(n => Math.min(n,203)), ...hdr];
 const width = steps.length * 32;
 const height = 64;
 const size = width + 'x' + height;
@@ -286,3 +282,5 @@ for (const [ext,codec,config] of [['avif','av01','av1C'],['heic','hvc1','hvcC']]
 write('gain.jxl',bytes(box('JXL ',Buffer.from('0d0a870a','hex')),box('ftyp','jxl ',u32(0),'jxl '),
   box('jhgm',Buffer.of(0),u16(metadata.length),metadata,Buffer.of(0),u32(0),read(temp('map.jxl'))),
   box('jxlc',read(temp('base.jxl')))));
+
+await import('./make-variants.mjs');

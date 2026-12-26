@@ -32,12 +32,20 @@ save them. The links under each section open other sites.
   The right adds 400, 650 and 1,000. For the sRGB guide, divide every
   luminance by 1,000 in linear light and then apply the sRGB transfer curve.
 * PQ uses absolute luminance. HLG assumes a 1,000-nit display and system
-  gamma of 1.2. The four ISO gain map samples start with identical SDR
-  halves and boost just the last three highlights as headroom increases.
+  gamma of 1.2. The OpenEXR and PFM strips use linear samples with 1.0
+  representing 203 nits and 1,000/203 at the peak. The four ISO gain map
+  samples start with identical SDR halves and boost just the last three
+  highlights as headroom increases.
   Tone mapping can change the spacing or merge steps. A visual match cannot
   measure peak luminance. See [CSS Color HDR](https://www.w3.org/TR/css-color-hdr/).
-* Canvas export checks the returned MIME type, including the
-  [PNG fallback](https://developer.mozilla.org/en-US/docs/Web/API/HTMLCanvasElement/toDataURL).
+* Canvas export draws a fresh 64 × 32 chart for each of 29 MIME types.
+  A [PNG fallback](https://developer.mozilla.org/en-US/docs/Web/API/HTMLCanvasElement/toDataURL)
+  fails other formats. The checker inspects the file header, opens the
+  exported data URL and compares the dimensions and all eight tile centres.
+  A matching header alone leaves the result untested if the browser cannot
+  reopen the file. Click an export thumbnail to download the bytes. Saved
+  reports include the type, signature result, byte count and dimensions
+  when available. The data URLs stay in memory.
 * Web APIs use local operations such as reading pixels, executing a tiny
   WebAssembly function and exchanging worker messages. The WebGPU check
   distinguishes a missing interface from [no available adapter](https://developer.mozilla.org/en-US/docs/Web/API/GPU/requestAdapter).
@@ -66,7 +74,8 @@ Run `node --test tools/browser-checks/test/*.test.mjs` from the repository
 root. Set `CHROME` to a Chromium executable if needed. The tests use a
 loopback server and a fresh browser profile. No package installation is needed.
 
-Add formats, resources and variants in `formats.js`. Keep actual files in `images/`.
+Add formats, resources and variants in `formats.js` and keep the sample files
+in `images/`. Add export signatures in `signatures.js`.
 Add Web API descriptions, documentation links and probes in `apis.js`.
 Controller interaction lives in `gamepads.js` and language cases in `language.js`.
 For a new pattern, include independent expected samples and a reference PNG.
@@ -76,6 +85,22 @@ with the listed codecs, libjpeg-turbo, libavif, libheif with x265, libjxl,
 jxrlib and FFmpeg.
 The site uses the committed files directly. The checker has no runtime
 dependency on those tools.
+
+## Additional chart variants
+
+Run `node tools/browser-checks/fixtures/make-variants.mjs` to rebuild only
+the extended set. FFmpeg writes the EXRs and ImageMagick writes the four
+reference PNGs. The script writes the other formats directly with Node,
+including zlib for PSD compression. The page has independent numeric targets.
+
+| Format | What to look for |
+|---|---|
+| QOI | Long runs continue across row boundaries in two solid bands. |
+| OpenEXR | Half and full floats, RLE, single-row ZIPS and 16-row ZIP should give the same preview. The alpha file stores colour multiplied by opacity once. |
+| PFM | Both byte orders, grayscale and a scale of two test bottom-up linear samples. |
+| PSD | Merged images cover raw RGB, 16-bit samples with distinct high and low bytes, grayscale, CMYK, ZIP, prediction, alpha and a Display P3 profile. Layer editing is outside the check. |
+| PCX | Compare monochrome, a four-plane palette, raw RGB and an indexed image with a trailing palette. |
+| DDS | Compare RGBA8, a BC1 cutout, BC2 and BC3 alpha, red-only BC4, red-green BC5 and DX10 BGRA8. The mipmap sample checks the default level. All six lower levels are magenta. |
 
 ## ISO gain map fixtures
 

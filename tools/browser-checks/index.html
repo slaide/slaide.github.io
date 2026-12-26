@@ -82,7 +82,10 @@
       <p>Decode checks the size of the main sample. Pixels compares the centre of eight tiles in an sRGB canvas.
         Each file has a tolerance for rounding or compression. Alpha checks transparency and ICC checks conversion
         from Display P3. Variants counts additional files that match, including high bit depths and alternative compression modes.</p>
-      <p>Encode checks the MIME type returned by canvas.toDataURL for this format. A fallback to PNG counts as a failure.
+      <p>Encode draws a fresh chart and calls <code>canvas.toDataURL</code>. A pass requires the requested MIME type,
+        a matching file signature, the correct dimensions and eight matching tiles after reopening the export.
+        A PNG fallback fails. A matching file that the browser cannot reopen stays untested.
+        Select an export thumbnail to download the actual file.
         A dash means there is no test here. A failed sample can also indicate a loading error or a browser policy.</p>
       <p>Open rows marked with a question mark to review animation or HDR by eye. A successful image load alone
         cannot confirm motion, precision or display brightness. The HDR rows also show what canvas can read.
@@ -296,6 +299,7 @@
   </footer>
 </main>
 <script src="formats.js"></script>
+<script src="signatures.js"></script>
 <script src="checks.js"></script>
 <script src="gamepads.js"></script>
 <script src="language.js"></script>
