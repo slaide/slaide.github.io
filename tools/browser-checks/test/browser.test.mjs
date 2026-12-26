@@ -54,6 +54,27 @@ function deviceStubs() {
   function detectCall() { window.deviceCalls++; }
   Object.defineProperty(navigator, 'hid', {value:{getDevices:detectCall, requestDevice:detectCall}});
   Object.defineProperty(navigator, 'usb', {value:{getDevices:detectCall}});
+  Object.defineProperty(navigator, 'gpu', {value:{
+    requestAdapter:async () => ({limits:{maxTextureDimension2D:4096},features:new Set(['shader-f16'])})
+  }});
+
+  // Keep the first slot empty. One controller offers both types of rumble,
+  // another only dual rumble, and a third has no haptic actuator.
+  window.padReads = 0;
+  window.pulses = [];
+  function pad(index, effects) {
+    return {index, connected:true, id:'private-pad-' + index, axes:[0,0], buttons:[],
+      vibrationActuator:effects && {effects, playEffect:async (effect, params) => {
+        window.pulses.push({index,effect,params});
+        if (index === 2) throw new DOMException('Rejected', 'NotSupportedError');
+        return params.rightTrigger ? 'preempted' : 'complete';
+      }}};
+  }
+  window.pads = [null, pad(1,['dual-rumble','trigger-rumble']), pad(2,['dual-rumble']), pad(3,null)];
+  Object.defineProperty(navigator, 'getGamepads', {value() {
+    window.padReads++;
+    return window.pads;
+  }});
 }
 
 function inspect() {
@@ -99,6 +120,39 @@ function inspect() {
         download = event.target.href;
       }
     });
+    const padTest = {initialReads:window.padReads};
+    if (get('scan-pads')) {
+      get('scan-pads').click();
+      const panels = [...document.querySelectorAll('#controllers .controller')];
+      const motor = (i,key) => panels[i]?.querySelector('button[data-motor="' + key + '"]');
+      padTest.count = panels.length;
+      padTest.autoPulses = window.pulses.length;
+      padTest.unsupported = motor(1,'leftTrigger')?.disabled;
+      padTest.noMotor = !panels[2]?.querySelector('button[data-motor]:enabled');
+      for (const key of ['strongMagnitude','weakMagnitude','leftTrigger','rightTrigger']) {
+        motor(0,key)?.click();
+        await new Promise(resolve => setTimeout(resolve,5));
+        if (key === 'leftTrigger') {
+          const review = motor(0,key)?.parentElement.querySelector('select');
+          if (review) {
+            review.value = 'pass';
+            review.dispatchEvent(new Event('change'));
+          }
+        }
+      }
+      motor(1,'weakMagnitude')?.click();
+      await new Promise(resolve => setTimeout(resolve,5));
+      window.pads[1] = null;
+      motor(0,'strongMagnitude')?.click();
+      await new Promise(resolve => setTimeout(resolve,5));
+      padTest.message = panels[0]?.innerText;
+      padTest.pulses = window.pulses;
+    }
+    const apiToggle = [...document.querySelectorAll('.api')].find(line =>
+      line.querySelector('a')?.textContent === 'WebUSB')?.querySelector('.api-toggle');
+    apiToggle?.click();
+    const expanded = apiToggle?.getAttribute('aria-expanded') === 'true' &&
+      get(apiToggle.getAttribute('aria-controls')).innerText;
     get('save').click();
     const saved = await (await fetch(download)).json();
     const review = saved.images.gif.find(check => check.group === 'animation');
@@ -144,7 +198,19 @@ function inspect() {
     }
     const display = get('colour').innerText;
     const comparison = get('compare').innerText;
-    const result = {tileGap, apiRows, apis:saved.apis, deviceCalls:window.deviceCalls, help, hdrGuide, clipped, simulated, hdrChoices, display, comparison, rows, matches, details, verdict, tableOverflow, wrong, review, api, pairs, text: document.body.innerText,
+    const language = {suites:saved.javascript, visible:get('javascript')?.innerText};
+    if (typeof languageCase === 'function') {
+      language.broken = await languageCase(['Wrong result', 10, () => 9]);
+      language.invalid = await languageCase(['Bad syntax', 0, '5 + )']);
+      language.blocked = await languageCase(['Blocked', 0, () => { throw new EvalError('policy'); }]);
+      language.async = await languageCase(['Promise result', 9, () => Promise.resolve(9)]);
+    }
+    if (get('scan-pads')) {
+      window.pads = [null,null];
+      get('scan-pads').click();
+      padTest.empty = get('pad-status').innerText;
+    }
+    const result = {padTest, gamepads:saved.gamepads, expanded, language, tileGap, apiRows, apis:saved.apis, deviceCalls:window.deviceCalls, help, hdrGuide, clipped, simulated, hdrChoices, display, comparison, rows, matches, details, verdict, tableOverflow, wrong, review, api, pairs, text: document.body.innerText,
       reference: get('reference').getAttribute('src'), sample: get('sample').getAttribute('src'),
       links: [...document.links].map(a => a.getAttribute('href'))};
     const output = document.createElement('output');
@@ -161,7 +227,7 @@ before(async () => {
   const profile = mkdtempSync(join(tmpdir(), 'browser-checks-'));
   try {
     const {stdout} = await promisify(execFile)(chrome(), [
-      '--headless', '--window-size=390,844', '--disable-gpu', '--no-first-run', '--user-data-dir=' + profile,
+      '--headless', '--window-size=390,844', '--use-gl=angle', '--use-angle=swiftshader', '--no-first-run', '--user-data-dir=' + profile,
       '--virtual-time-budget=30000', '--dump-dom', 'http://127.0.0.1:' + server.address().port + '/index.html'
     ], {timeout: 60000, maxBuffer: 2 ** 22});
     const result = stdout.match(/<output id="observed">([^<]+)<\/output>/);
@@ -365,4 +431,91 @@ test('device checks distinguish missing methods without querying or opening devi
 
 test('phone thumbnails cover the checkerboard up to the sample edge', () => {
   assert.equal(results().tileGap, 0);
+});
+
+test('API details expose individual methods, codecs and adapter features in the page and JSON', () => {
+  const {apis, expanded} = results();
+  assert.ok(expanded && expanded.includes('getDevices') && expanded.includes('requestDevice'), 'No individual method results');
+  const check = (api,name) => apis[api].checks.find(c => c.name === name).state;
+  assert.equal(check('WebUSB','getDevices'),'pass');
+  assert.equal(check('WebUSB','requestDevice'),'fail');
+  assert.equal(check('Media Source','WebM (VP8)'),'pass');
+  assert.equal(check('WebGPU','shader-f16'),'pass');
+  assert.equal(check('WebGPU','timestamp-query'),'fail');
+  assert.equal(check('Gamepad','getGamepads'),'pass');
+  assert.ok(apis.Gamepad.checks.some(c => c.name === 'vibrationActuator'));
+});
+
+test('canvas and structured clone checks exercise pixel readback, cycles and transfer', () => {
+  const {apis} = results();
+  for (const [api, expected] of [['Canvas 2D',['sRGB pixel','Display P3','Float16 pixels']],
+    ['Structured clone',['Circular reference','ArrayBuffer transfer']]]) {
+    assert.equal(apis[api]?.state, 'pass', api);
+    for (const name of expected) assert.equal(apis[api].checks.find(c => c.name === name)?.state, 'pass', name);
+  }
+});
+
+test('gamepad checks require a scan and each button pulses only its own motor', () => {
+  const {padTest, gamepads} = results();
+  assert.equal(padTest.initialReads,0);
+  assert.equal(padTest.count,3);
+  assert.equal(padTest.autoPulses,0);
+  assert.equal(padTest.unsupported,true);
+  assert.equal(padTest.noMotor,true);
+  assert.equal(padTest.pulses.length,5,'No pulse after disconnect');
+  const keys = ['strongMagnitude','weakMagnitude','leftTrigger','rightTrigger'];
+  for (const [i,key] of keys.entries()) {
+    const {index,effect,params} = padTest.pulses[i];
+    assert.equal(index,1);
+    assert.equal(effect,i < 2 ? 'dual-rumble' : 'trigger-rumble');
+    assert.ok(params.duration > 0 && params.duration <= 300);
+    assert.ok(params[key] > 0 && params[key] <= 1);
+    for (const other of keys) if (other !== key) assert.equal(params[other] || 0,0);
+  }
+  assert.ok(!JSON.stringify(gamepads).includes('private-pad-'));
+});
+
+test('rumble results distinguish confirmation, interruption, rejection and missing hardware', () => {
+  const {padTest, gamepads} = results();
+  assert.ok(gamepads?.controllers);
+  const [first,second] = gamepads.controllers;
+  assert.equal(first.motors.leftTrigger.review,'pass');
+  assert.equal(first.motors.leftTrigger.result,'complete');
+  assert.equal(first.motors.rightTrigger.result,'preempted');
+  assert.equal(second.motors.weakMagnitude.result,'NotSupportedError');
+  assert.match(padTest.message,/disconnected/i);
+  assert.match(padTest.empty,/press a button/i);
+});
+
+test('JavaScript suites report independent language results and link to Test262', () => {
+  const {language, links} = results();
+  assert.ok(language.suites);
+  const suites = Object.values(language.suites);
+  assert.ok(suites.length >= 5);
+  assert.ok(suites.flat().length >= 25);
+  for (const name of ['Optional chaining','Promise.any','BigInt division','Unicode property escapes','Object.groupBy']) {
+    assert.equal(suites.flat().find(c => c.name === name)?.state,'pass',name);
+  }
+  assert.match(language.visible,/passed/);
+  assert.ok(links.includes('https://github.com/tc39/test262'));
+  assert.ok(links.some(link => link.includes('compat-table.github.io')));
+});
+
+test('an incorrect value or syntax error cannot mask the next JavaScript result', () => {
+  const {language} = results();
+  assert.equal(language.broken?.state,'fail');
+  assert.match(language.broken.note,/10.*9/);
+  assert.equal(language.invalid.state,'fail');
+  assert.match(language.invalid.note,/SyntaxError/);
+  assert.equal(language.blocked.state,'unknown');
+  assert.equal(language.async.state,'pass');
+});
+
+test('WebGL 1 and 2 compile shaders and read back a drawn point', () => {
+  for (const name of ['WebGL','WebGL 2']) {
+    const row = results().apis[name];
+    assert.equal(row.state,'pass',name + ' ' + row.note);
+    assert.deepEqual(row.checks?.slice(0,2).map(check => [check.name,check.state]),
+      [['Clear and read','pass'],['Shader draw','pass']]);
+  }
 });

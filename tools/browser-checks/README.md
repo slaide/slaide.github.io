@@ -44,9 +44,21 @@ save them. The links under each section open other sites.
   Codec rows query a few configurations. A tick means at least one was
   accepted. Only the image table checks actual image files.
 * The method lists show the operations available to this page. Partial
-  interfaces get an inconclusive result. The checker never enumerates
-  devices, starts capture, registers service workers or connects to a peer.
-  Saved JSON includes the result text, secure context and isolation status.
+  interfaces get an inconclusive result. Expand a count for the individual
+  results. WebGL checks a clear and a shader draw. Optional WebGL extensions
+  and WebGPU adapter features have their own results.
+* Scanning controllers calls getGamepads() once. A motor button rechecks the
+  selected slot and requests a single 250 ms pulse with only that motor active.
+  The browser's response and your confirmation are recorded separately.
+  No device identifiers or button values are saved. A rescan replaces the
+  previous controller results. No hardware is queried automatically.
+* The JavaScript suites are original, local examples inspired by
+  [Test262](https://github.com/tc39/test262). Fixed syntax expressions
+  compile independently so a parse error affects only that case. A policy
+  that blocks compilation gives an inconclusive result. Other cases compare
+  specific values or exceptions, including asynchronous results.
+* Saved JSON includes the individual API checks, controller results,
+  JavaScript cases, secure context and isolation status.
 
 ## Maintenance
 
@@ -56,6 +68,7 @@ loopback server and a fresh browser profile. No package installation is needed.
 
 Add formats, resources and variants in `formats.js`. Keep actual files in `images/`.
 Add Web API descriptions, documentation links and probes in `apis.js`.
+Controller interaction lives in `gamepads.js` and language cases in `language.js`.
 For a new pattern, include independent expected samples and a reference PNG.
 The charts can be regenerated with `node tools/browser-checks/fixtures/make-images.mjs`.
 This overwrites the charts. It requires Node 22.15 or later, ImageMagick 7

@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Browser checks · Images and Web APIs</title>
+  <title>Browser checks · Images, Web APIs and JavaScript</title>
   <link rel="icon" href="examples/art-small.png">
   <link rel="stylesheet" href="style.css">
 </head>
@@ -20,10 +20,11 @@
       Browser checks
     </a>
     <div class="links">
-      <a href="#formats">Image formats</a>
+      <a href="#formats"><span class="long-label">Image formats</span><span class="short-label">Formats</span></a>
       <a href="#compare">Compare</a>
       <a href="#colour">Colour &amp; HDR</a>
-      <a href="#apis">Web APIs</a>
+      <a href="#apis"><span class="long-label">Web </span>APIs</a>
+      <a href="#javascript">JavaScript</a>
     </div>
     <button id="save" disabled>Save results</button>
   </nav>
@@ -215,15 +216,51 @@
 
   <section id="apis">
     <h2>Web APIs</h2>
-    <p>Follow an API name for documentation. A tick means the check passed. For codec lists, at least one format passed.
-      “Methods” lists the functions this page can see. We never open a device chooser or ask for permission.</p>
+    <p>Follow an API name for documentation or open a check count for individual results.
+      A tick covers the main operation. Optional features can still be missing. For codec lists, a tick means at least one format passed.
+      “Methods” lists functions without calling them.</p>
     <p class="fine"><span id="api-context"></span> · Browser settings and page permissions can change these results.</p>
     <div class="resources" id="api-links"></div>
     <div id="api-list"></div>
+    <div id="gamepad-test">
+      <div class="toolbar">
+        <h3>Gamepad rumble</h3>
+        <button id="scan-pads">Scan controllers</button>
+      </div>
+      <p>Connect a controller, press a button on it, then scan. Test the strong and weak grip motors separately
+        with <code>dual-rumble</code>, or each trigger with <code>trigger-rumble</code>.</p>
+      <p class="fine">Each test sends one 250 ms pulse at 60% strength. A completed command can still be silent.
+        Record what you felt before saving. Scanning again clears the controller results.</p>
+      <p id="pad-status" role="status">No controllers checked yet.</p>
+      <div id="controllers"></div>
+      <div class="resources">
+        <a href="https://w3c.github.io/gamepad/">W3C Gamepad specification</a>
+        <a href="https://developer.mozilla.org/en-US/docs/Web/API/GamepadHapticActuator/effects">Advertised effects</a>
+        <a href="https://developer.mozilla.org/en-US/docs/Web/API/GamepadHapticActuator/playEffect">Rumble parameters</a>
+      </div>
+    </div>
     <aside><strong>More API tests</strong>
       <a href="https://webglreport.com/">WebGL Report</a>
       <a href="https://webgpureport.org/">WebGPU Report</a>
       <a href="https://wpt.fyi/">Web Platform Tests</a>
+    </aside>
+  </section>
+
+  <section id="javascript">
+    <div class="toolbar">
+      <h2>JavaScript</h2>
+      <button id="toggle-suites" disabled>Expand all</button>
+    </div>
+    <p id="js-summary" role="status">Running language checks…</p>
+    <p>These short, local tests check how JavaScript behaves. Open a suite to see the expected behaviour
+      and the actual value or exception. The cases are inspired by Test262 and cover a small part of the language.</p>
+    <div id="suite-list"></div>
+    <aside><strong>More JavaScript tests</strong>
+      <a href="https://github.com/tc39/test262">Test262</a>
+      <a href="https://test262.fyi/">Engine results</a>
+      <a href="https://compat-table.github.io/compat-table/es2016plus/">Compatibility table</a>
+      <a href="https://tc39.es/ecma262/">ECMAScript</a>
+      <a href="https://tc39.es/ecma402/">ECMA-402</a>
     </aside>
   </section>
   <footer>
@@ -233,6 +270,8 @@
 </main>
 <script src="formats.js"></script>
 <script src="checks.js"></script>
+<script src="gamepads.js"></script>
+<script src="language.js"></script>
 <script src="apis.js"></script>
 </body>
 </html>

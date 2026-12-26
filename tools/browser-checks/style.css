@@ -14,6 +14,7 @@ nav { min-height: 74px; gap: 30px; }
 .brand { gap: 10px; font-size: 19px; font-weight: 720; letter-spacing: -.65px; }
 nav a { color: #172f43; text-decoration: none; }
 .links { gap: 26px; }
+.short-label { display: none; }
 .links a { font-size: 14px; font-weight: 550; color: #456074; }
 .links a:hover { color: #00677a; text-decoration: underline; }
 button, select, input {
@@ -190,6 +191,56 @@ figcaption { font-size: 14px; font-weight: 570; margin-top: 8px; }
 .api a { font-weight: 600; }
 .api small { font-size: 14px; color: #50697a; }
 .api-result { font-size: 13px; font-weight: 550; }
+.api-toggle {
+  display: block;
+  background: none;
+  padding: 2px 0;
+  border: 0;
+  font-size: 13px;
+  color: #00677a;
+  font-weight: 600;
+  text-align: left;
+}
+.api-toggle:hover { text-decoration: underline; }
+.api-toggle::before { content: "▸ "; }
+.api-toggle[aria-expanded=true]::before { content: "▾ "; }
+.api .check-list { grid-column: 2 / -1; }
+.check-list { background: #f3f8fa; border-radius: 6px; padding: 3px 14px; }
+.check-item {
+  display: grid;
+  align-items: center;
+  grid-template-columns: 20px 55% 1fr;
+  gap: 12px;
+  padding: 9px 0;
+  border-bottom: 1px solid #dce5eb;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+}
+.check-item:last-child { border-bottom: 0; }
+.check-name { font-weight: 600; }
+.check-note { color: #435c6e; font-size: 13px; }
+#gamepad-test { border-top: 1px solid #dce5eb; padding: 18px 0; }
+#gamepad-test .toolbar, #gamepad-test h3, #javascript .toolbar { margin: 0; }
+#gamepad-test p, #javascript > p { max-width: 860px; }
+#gamepad-test code { font-size: 14px; }
+#scan-pads, #toggle-suites, .motor button { background: #fff; color: #00677a; font-weight: 600; }
+#scan-pads:hover, #toggle-suites:hover, .motor button:enabled:hover { background: #e6f4f3; }
+#pad-status, #js-summary { font-size: 14px; font-weight: 620; color: #23596a; }
+.controller { padding: 14px; background: #f3f8fa; border-radius: 6px; margin: 14px 0; }
+.controller h4 { margin: 0; }
+.controller p { margin: 3px 0 12px; }
+.motor { display: flex; align-items: center; gap: 8px 16px; }
+.motor + .motor { margin-top: 6px; }
+.motor button, .motor select { font-size: 13px; padding: 6px 8px; }
+.motor button { width: 130px; }
+.motor button:disabled { cursor: default; opacity: .6; }
+#suite-list { margin-top: 18px; }
+.language-group { border: 1px solid #dce5eb; border-radius: 9px; background: #fff; margin-top: 8px; }
+.language-group summary { display: flex; align-items: center; gap: 8px; padding: 14px 18px; }
+.language-group summary::before { content: "▸"; }
+.language-group[open] summary::before { content: "▾"; }
+.language-group summary .count { margin-left: auto; white-space: nowrap; }
+.language-group .check-list { border-top: 1px solid #dce5eb; padding: 3px 18px; }
 footer { margin: 24px 0 50px; overflow-wrap: anywhere; }
 @media (max-width: 970px) {
   nav { gap: 19px; }
@@ -199,7 +250,7 @@ footer { margin: 24px 0 50px; overflow-wrap: anywhere; }
   .teaser img + img { margin-right: 0; }
   .api { grid-template-columns: 22px 28% 1fr; gap: 3px 12px; }
   .api .mark, .api a { grid-row: span 2; }
-  .api-result { grid-column: 3; }
+  .api-notes { grid-column: 3; }
   .colour-row { grid-template-columns: 1fr 1fr; gap: 14px; }
   .colour-row > div { grid-column: 1 / -1; }
 }
@@ -258,10 +309,23 @@ footer { margin: 24px 0 50px; overflow-wrap: anywhere; }
   .api-group { padding: 0 14px; }
   .api { grid-template-columns: 22px 1fr; }
   .api .mark, .api a { grid-row: auto; }
-  .api small, .api-result { grid-column: 2; }
+  .api small, .api-notes { grid-column: 2; }
   .api small { font-size: 13px; }
+  .api .check-list { grid-column: 1 / -1; margin-top: 6px; }
+  .check-item { grid-template-columns: 20px 1fr; gap: 3px 10px; align-items: start; }
+  .check-note { grid-column: 2; }
+  .motor { flex-wrap: wrap; }
+  .motor + .motor { margin-top: 12px; }
+  .motor button { width: 110px; }
+  .motor span { flex: 1; min-width: 100px; }
+  .language-group summary { padding: 12px; font-size: 14px; }
+  .language-group .check-list { padding: 2px 10px; }
 }
 @media (max-width: 460px) {
+  .long-label { display: none; }
+  .short-label { display: inline; }
+  .links { gap: 6px; justify-content: space-between; }
+  .links a { font-size: 12px; }
   .filters select { padding: 6px 4px; font-size: 13px; }
   .filters input { padding: 7px; font-size: 13px; }
   .result .mark { width: 17px; height: 17px; font-size: 13px; line-height: 17px; }
@@ -273,7 +337,6 @@ footer { margin: 24px 0 50px; overflow-wrap: anywhere; }
   .levels { font-size: 9px; }
   .strips figcaption, .strips figcaption span { font-size: 11px; }
   .brand { font-size: 16px; gap: 7px; }
-  .links { gap: 8px; justify-content: space-between; }
   .links a { font-size: 11px; }
   #save { font-size: 12px; padding: 8px; }
 }

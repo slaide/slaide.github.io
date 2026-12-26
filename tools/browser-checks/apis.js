@@ -1,33 +1,129 @@
-// Run small local operations when possible. Device, picker and network
-// methods are inspected without calling them.
+// Automatic probes use local operations. The gamepad panel reads devices
+// only in response to its own controls.
 const pass = note => ['pass',note];
 const fail = note => ['fail',note];
 const unknown = note => ['unknown',note];
 
+function capability(name, available, yes = 'Available', no = 'Unavailable') {
+  return {name, state:available ? 'pass' : 'fail', note:available ? yes : no};
+}
+
+function attempt(name, test) {
+  try {
+    const [state,note] = test();
+    return {name,state,note};
+  } catch (error) {
+    return {name,state:error.name === 'NotSupportedError' ? 'fail' : 'unknown',note:error.name};
+  }
+}
+
 function methods(target, names) {
-  const found = names.filter(name => target && typeof target[name] === 'function');
+  const checks = names.map(name => capability(name,target && typeof target[name] === 'function'));
+  const found = checks.filter(c => c.state === 'pass').map(c => c.name);
   const missing = names.filter(name => !found.includes(name));
-  if (!found.length) return fail('Missing ' + missing.join(', '));
+  if (!found.length) return ['fail','Missing ' + missing.join(', '),checks];
   const result = 'Methods · ' + found.join(', ');
-  return missing.length ? unknown(result + ' · Missing ' + missing.join(', ')) : pass(result);
+  return [missing.length ? 'unknown' : 'pass',
+    missing.length ? result + ' · Missing ' + missing.join(', ') : result,checks];
 }
 
 // Keep each configuration independent. An unrecognised codec may reject
 // a query instead of returning false.
 async function codecs(samples, supports) {
-  const yes = [], no = [], errors = [];
-  for (const [label, config] of samples) {
+  const checks = [];
+  for (const [name, config] of samples) {
     try {
-      (await supports(config) ? yes : no).push(label);
+      checks.push(capability(name,await supports(config),'Accepted · ' + config,'Rejected · ' + config));
     } catch (error) {
-      errors.push(label + ' (' + error.name + ')');
+      checks.push({name,state:'unknown',note:error.name});
     }
   }
-  const notes = [];
-  if (yes.length) notes.push('Supported · ' + yes.join(', '));
-  if (no.length) notes.push('Unsupported · ' + no.join(', '));
-  if (errors.length) notes.push('Unknown · ' + errors.join(', '));
-  return [yes.length ? 'pass' : errors.length ? 'unknown' : 'fail',notes.join(' / ')];
+  const yes = checks.filter(c => c.state === 'pass').map(c => c.name);
+  const errors = checks.some(c => c.state === 'unknown');
+  return [yes.length ? 'pass' : errors ? 'unknown' : 'fail',
+    yes.length ? 'Supported · ' + yes.join(', ') : errors ? 'Some queries failed' : 'No tested format supported',checks];
+}
+
+function canvas2D() {
+  const canvas = () => document.createElement('canvas');
+  const ctx = canvas().getContext('2d');
+  if (!ctx) return fail('No 2D context');
+  ctx.fillStyle = '#00ff00';
+  ctx.fillRect(0,0,1,1);
+  const checks = [
+    attempt('sRGB pixel',() => checkGreen(ctx)),
+    attempt('Display P3',() => {
+      const wide = canvas().getContext('2d',{colorSpace:'display-p3'});
+      if (!wide || !wide.getContextAttributes || wide.getContextAttributes().colorSpace !== 'display-p3') {
+        return fail('No Display P3 context');
+      }
+      wide.fillStyle = 'color(display-p3 1 0 0)';
+      wide.fillRect(0,0,1,1);
+      const pixel = wide.getImageData(0,0,1,1,{colorSpace:'display-p3'});
+      return pixel.colorSpace === 'display-p3' && pixel.data.join() === '255,0,0,255' ?
+        pass('P3 red survived readback') : fail('P3 red differed or fell back to sRGB');
+    }),
+    attempt('Float16 pixels',() => {
+      const pixel = ctx.getImageData(0,0,1,1,{pixelFormat:'rgba-float16'});
+      return pixel.pixelFormat === 'rgba-float16' && pixel.data.BYTES_PER_ELEMENT === 2 &&
+        pixel.data.join() === '0,1,0,1' ? pass('Green read as four half floats') :
+        fail('Expected half floats, got ' + pixel.data.constructor.name);
+    })
+  ];
+  return [checks[0].state,checks[0].note,checks];
+}
+
+function cloneChecks() {
+  if (!window.structuredClone) return fail('Missing structuredClone');
+  const checks = [
+    attempt('Circular reference',() => {
+      const source = {};
+      source.self = source;
+      const copy = structuredClone(source);
+      return copy !== source && copy.self === copy ? pass('Cycle preserved') : fail('Identity mismatch');
+    }),
+    attempt('ArrayBuffer transfer',() => {
+      const bytes = new Uint8Array([37]);
+      const copy = structuredClone(bytes,{transfer:[bytes.buffer]});
+      return bytes.buffer.byteLength === 0 && copy[0] === 37 ?
+        pass('Source detached and byte preserved') : fail('Source retained or byte lost');
+    })
+  ];
+  return [checks[0].state,checks[0].note,checks];
+}
+
+// Draw one red point over the green clear colour. The second readback
+// must differ, even on an implementation that accepts but ignores draws.
+function drawPoint(gl, modern) {
+  const program = gl.createProgram();
+  const version = modern ? '#version 300 es\n' : '';
+  try {
+    const shaders = [
+      [gl.VERTEX_SHADER,'Vertex','void main(){gl_Position=vec4(0.,0.,0.,1.);gl_PointSize=1.;}'],
+      [gl.FRAGMENT_SHADER,'Fragment','precision mediump float;\n' + (modern ? 'out vec4 colour;\n' : '') +
+        'void main(){' + (modern ? 'colour' : 'gl_FragColor') + '=vec4(1.,0.,0.,1.);}']
+    ];
+    for (const [kind,label,source] of shaders) {
+      const shader = gl.createShader(kind);
+      gl.shaderSource(shader,version + source);
+      gl.compileShader(shader);
+      const ok = gl.getShaderParameter(shader,gl.COMPILE_STATUS);
+      if (ok) gl.attachShader(program,shader);
+      gl.deleteShader(shader);
+      if (!ok) return fail(label + ' shader failed to compile');
+    }
+    gl.linkProgram(program);
+    if (!gl.getProgramParameter(program,gl.LINK_STATUS)) return fail('Program failed to link');
+    gl.useProgram(program);
+    gl.viewport(0,0,1,1);
+    gl.drawArrays(gl.POINTS,0,1);
+    const pixel = new Uint8Array(4);
+    gl.readPixels(0,0,1,1,gl.RGBA,gl.UNSIGNED_BYTE,pixel);
+    return pixel.join() === '255,0,0,255' ? pass('Compiled, linked and drew a red point') :
+      fail('Expected red, read RGBA ' + pixel.join());
+  } finally {
+    gl.deleteProgram(program);
+  }
 }
 
 function webGL(version) {
@@ -38,8 +134,18 @@ function webGL(version) {
     gl.clear(gl.COLOR_BUFFER_BIT);
     const pixel = new Uint8Array(4);
     gl.readPixels(0,0,1,1,gl.RGBA,gl.UNSIGNED_BYTE,pixel);
-    if (pixel.join() !== '0,255,0,255') return fail('Expected green, read RGBA ' + pixel.join());
-    return pass('Green pixel matched · Max texture ' + gl.getParameter(gl.MAX_TEXTURE_SIZE) + ' px');
+    const clear = capability('Clear and read',pixel.join() === '0,255,0,255',
+      'Green pixel matched','Expected green, read RGBA ' + pixel.join());
+    const draw = attempt('Shader draw',() => drawPoint(gl,version === 'webgl2'));
+    const checks = [clear,draw];
+    const extensions = gl.getSupportedExtensions() || [];
+    for (const name of ['EXT_texture_filter_anisotropic','WEBGL_compressed_texture_s3tc',
+      'WEBGL_compressed_texture_astc',version === 'webgl2' ? 'EXT_color_buffer_float' : 'OES_texture_float']) {
+      checks.push(capability(name,extensions.includes(name),'Extension listed','Extension absent'));
+    }
+    const error = checks.slice(0,2).find(c => c.state !== 'pass');
+    return error ? [error.state,error.note,checks] :
+      ['pass','Both pixels matched · Max texture ' + gl.getParameter(gl.MAX_TEXTURE_SIZE) + ' px',checks];
   } finally {
     const free = gl.getExtension('WEBGL_lose_context');
     if (free) free.loseContext();
@@ -50,7 +156,10 @@ async function webGPU() {
   if (!navigator.gpu) return fail('GPU interface unavailable');
   const adapter = await navigator.gpu.requestAdapter();
   if (!adapter) return unknown('No adapter available');
-  return pass('Adapter found · Max 2D texture ' + adapter.limits.maxTextureDimension2D + ' px');
+  const checks = ['shader-f16','timestamp-query','texture-compression-bc','texture-compression-etc2',
+    'texture-compression-astc','float32-filterable'].map(name =>
+    capability(name,adapter.features.has(name),'Adapter feature listed','Adapter feature absent'));
+  return ['pass','Adapter found · Max 2D texture ' + adapter.limits.maxTextureDimension2D + ' px',checks];
 }
 
 function checkGreen(ctx) {
@@ -165,9 +274,10 @@ function workerEcho(shared, cleanup) {
 // Keep API access inside the probe so blocked getters affect only one row.
 const interfaces = {
   Graphics: [
-    ['WebGL','WebGL_API','Clear a WebGL 1 canvas to green and read back a pixel.',() => webGL('webgl')],
-    ['WebGL 2','WebGL2RenderingContext','Repeat the pixel check in a WebGL 2 context.',() => webGL('webgl2')],
-    ['WebGPU','WebGPU_API','Request a graphics adapter and read its texture limit.',webGPU],
+    ['Canvas 2D','CanvasRenderingContext2D/getImageData','Read a green pixel, then check P3 and half-float readback.',canvas2D],
+    ['WebGL','WebGL_API','Read back a green clear and a red point drawn by shaders.',() => webGL('webgl')],
+    ['WebGL 2','WebGL2RenderingContext','Repeat both pixel checks with GLSL ES 3.00 shaders.',() => webGL('webgl2')],
+    ['WebGPU','WebGPU_API','Request an adapter and inspect its texture limit and optional features.',webGPU],
     ['WebXR','WebXR_Device_API','Ask whether an inline XR session can run within the page.',async () => {
       if (!navigator.xr) return fail('XR interface unavailable');
       return await navigator.xr.isSessionSupported('inline') ? pass('Inline sessions supported') :
@@ -192,8 +302,7 @@ const interfaces = {
       () => methods(navigator.bluetooth,['getAvailability','requestDevice'])],
     ['Web MIDI','Web_MIDI_API','Request access to MIDI input and output ports.',
       () => methods(navigator,['requestMIDIAccess'])],
-    ['Gamepad','Gamepad_API','Read controller buttons and axes after user interaction.',
-      () => methods(navigator,['getGamepads'])]
+    ['Gamepad','Gamepad_API','Check the input method, connection events and haptic interfaces.',gamepadAPI]
   ],
   Media: [
     ['WebCodecs · video','VideoDecoder/isConfigSupported_static','Query video decoder configurations at 640 × 360.',() => {
@@ -251,6 +360,7 @@ const interfaces = {
     ['WebAssembly SIMD','https://v8.dev/features/simd','Validate an instruction that fills four integer lanes at once.',simd],
     ['WebAssembly threads','../JavaScript/Reference/Global_Objects/WebAssembly/Memory','Allocate a shared memory page, a prerequisite for threads.',threads],
     ['SharedArrayBuffer','../JavaScript/Reference/Global_Objects/SharedArrayBuffer','Allocate a shared integer and increment it atomically.',atomic],
+    ['Structured clone','Window/structuredClone','Copy a cyclic object, then transfer a byte buffer.',cloneChecks],
     ['Web Workers','Worker','Send a message to a dedicated worker and check the reply.',
       cleanup => workerEcho(false,cleanup)],
     ['SharedWorker','SharedWorker','Exchange a message through a shared worker’s port.',
@@ -280,6 +390,20 @@ const interfaces = {
   ]
 };
 
+function checkList(checks) {
+  const panel = element('div','check-list');
+  for (const check of checks) {
+    const row = element('div','check-item');
+    const icon = mark(check.state);
+    if (check.state === 'unknown') icon.setAttribute('aria-label','Inconclusive');
+    const title = element('span','check-name',check.name);
+    if (check.description) title.appendChild(element('small','purpose',check.description));
+    row.append(icon,title,element('span','check-note',check.note));
+    panel.appendChild(row);
+  }
+  return panel;
+}
+
 const apiResults = {};
 const tasks = [];
 function probe(parent, [name, doc, description, test]) {
@@ -289,12 +413,29 @@ function probe(parent, [name, doc, description, test]) {
   label.target = '_blank';
   label.rel = 'noopener noreferrer';
   parent.appendChild(line);
-  function show(state, note) {
-    apiResults[name] = {state, note};
+  function show(state, note, checks) {
+    apiResults[name] = {state, note, checks};
     line.textContent = '';
     const icon = mark(state);
     if (state === 'unknown') icon.setAttribute('aria-label','Inconclusive');
-    line.append(icon,label,element('small','',description),element('span','api-result',note));
+    const result = element('div','api-notes');
+    result.appendChild(element('span','api-result',note));
+    line.append(icon,label,element('small','',description),result);
+    if (checks && checks.length > 1) {
+      const panel = checkList(checks);
+      panel.hidden = true;
+      panel.id = 'checks-' + name.toLowerCase().replace(/[^a-z0-9]+/g,'-');
+      const count = checks.filter(c => c.state === 'pass').length;
+      const button = element('button','api-toggle',count + ' of ' + checks.length + ' checks passed');
+      button.setAttribute('aria-controls',panel.id);
+      button.setAttribute('aria-expanded','false');
+      button.onclick = () => {
+        panel.hidden = !panel.hidden;
+        button.setAttribute('aria-expanded',String(!panel.hidden));
+      };
+      result.appendChild(button);
+      line.appendChild(panel);
+    }
   }
   show('pending','Running');
   async function run() {
@@ -305,7 +446,7 @@ function probe(parent, [name, doc, description, test]) {
         timer = setTimeout(() => resolve(unknown('Timed out after 6 seconds')), 6000);
       });
       const result = await Promise.race([test(cleanup),timeout]);
-      show(result[0],result[1]);
+      show(...result);
     } catch (error) {
       show('unknown',error.name || 'Blocked');
     } finally {
@@ -327,7 +468,11 @@ for (const group of Object.keys(interfaces)) {
   link.href = '#' + block.id;
   byId('api-links').appendChild(link);
   for (const entry of interfaces[group]) probe(block,entry);
+  if (group === 'Devices') block.appendChild(byId('gamepad-test'));
 }
+
+byId('scan-pads').onclick = scanGamepads;
+tasks.push(runLanguageSuites());
 
 Promise.all([imagesReady, ...tasks]).then(() => {
   const save = byId('save');
@@ -335,7 +480,7 @@ Promise.all([imagesReady, ...tasks]).then(() => {
   save.onclick = () => {
     const result = {date:new Date().toISOString(), browser:navigator.userAgent, display:byId('display').textContent,
       secureContext:window.isSecureContext, crossOriginIsolated:window.crossOriginIsolated,
-      images:reports, apis:apiResults};
+      images:reports, apis:apiResults, gamepads, javascript:languageResults};
     const link = element('a');
     link.download = 'browser-checks.json';
     link.href = URL.createObjectURL(new Blob([JSON.stringify(result,null,2)],{type:'application/json'}));
