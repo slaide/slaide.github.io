@@ -202,9 +202,25 @@
           Tone mapping can preserve all the steps on an SDR screen.</p>
       </details>
       <div class="resources">
+        <a href="#gain-maps">Compare all four gain maps</a>
         <a href="https://www.itu.int/rec/R-REC-BT.2100/en">PQ and HLG · BT.2100</a>
         <a href="https://developer.android.com/media/platform/hdr-image-format">Gain map rendering</a>
         <a href="https://www.w3.org/TR/css-color-hdr/">CSS Color HDR</a>
+      </div>
+    </div>
+    <div class="colour-panel" id="gain-maps">
+      <h3>ISO gain maps</h3>
+      <p>Compare the last two bands on the right. All four files use the same SDR base, gain values and ISO 21496-1 metadata.
+        A browser can scale the extra brightness to fit the display’s headroom, keeping the bands distinct even below 650 nits.</p>
+      <div class="strips" id="gain-strips">
+        <div class="strip-head"><strong>SDR · reference</strong><strong>HDR · gain map</strong></div>
+      </div>
+      <p>With HDR active, look for three steps above white on the right. If both halves match, the browser may have
+        decoded only the base image, or the display may have no headroom left. Compare with the other files on the same screen.</p>
+      <div class="resources">
+        <a href="https://www.iso.org/standard/86775.html">ISO 21496-1</a>
+        <a href="https://developer.apple.com/videos/play/wwdc2024/10177/">Adaptive HDR in HEIF and JPEG</a>
+        <a href="https://libjxl.readthedocs.io/en/stable/api_metadata.html">JPEG XL gain maps</a>
       </div>
     </div>
     <aside><strong>More display tests</strong>

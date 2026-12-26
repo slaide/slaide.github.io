@@ -176,7 +176,9 @@ figcaption { font-size: 14px; font-weight: 570; margin-top: 8px; }
 .strip { position: relative; }
 .strip img { max-height: 122px; aspect-ratio: 6; }
 .strip::after { content: ""; position: absolute; top: 0; bottom: 0; left: 50%; width: 6px; margin-left: -3px; background: #102838; }
-#hdr-error { color: #ffdda2; }
+#hdr-error, .strip-error { color: #ffdda2; font-size: 13px; }
+#gain-strips img { max-height: 64px; }
+#gain-strips figure { margin-top: 10px; }
 .api-group { margin-top: 20px; background: white; border-radius: 10px; border: 1px solid #dce5eb; padding: 0 20px 4px; }
 .api-group h3 { margin: 14px 0 10px; }
 .api {

@@ -196,6 +196,11 @@ function inspect() {
         note:get('hdr-info')?.textContent
       };
     }
+    const gainStrip = [...document.querySelectorAll('#gain-maps figure')].map(figure => ({
+      name:figure.querySelector('figcaption').textContent,
+      sample:figure.querySelector('img').getAttribute('src'),
+      link:figure.querySelector('a').getAttribute('href')
+    }));
     const display = get('colour').innerText;
     const comparison = get('compare').innerText;
     const language = {suites:saved.javascript, visible:get('javascript')?.innerText};
@@ -210,7 +215,7 @@ function inspect() {
       get('scan-pads').click();
       padTest.empty = get('pad-status').innerText;
     }
-    const result = {padTest, gamepads:saved.gamepads, expanded, language, tileGap, apiRows, apis:saved.apis, deviceCalls:window.deviceCalls, help, hdrGuide, clipped, simulated, hdrChoices, display, comparison, rows, matches, details, verdict, tableOverflow, wrong, review, api, pairs, text: document.body.innerText,
+    const result = {gainStrip, padTest, gamepads:saved.gamepads, expanded, language, tileGap, apiRows, apis:saved.apis, deviceCalls:window.deviceCalls, help, hdrGuide, clipped, simulated, hdrChoices, display, comparison, rows, matches, details, verdict, tableOverflow, wrong, review, api, pairs, text: document.body.innerText,
       reference: get('reference').getAttribute('src'), sample: get('sample').getAttribute('src'),
       links: [...document.links].map(a => a.getAttribute('href'))};
     const output = document.createElement('output');
@@ -373,12 +378,12 @@ test('the PQ and HLG test files carry both sets of luminances in one HDR signal'
 
 test('each HDR row opens its own full-size test with the correct explanation', () => {
   const {hdrChoices} = results();
-  const files = ['pq.png','hlg.png','gain.jpg','pq.avif','hlg.avif','pq.jxl'];
+  const files = ['pq.png','hlg.png','gain.jpg','pq.avif','hlg.avif','pq.jxl','gain.avif','gain.heic','gain.jxl'];
   assert.equal(Object.keys(hdrChoices).length, files.length);
   for (const file of files) {
     assert.equal(hdrChoices[file].source, 'images/' + file);
     assert.equal(hdrChoices[file].selection, file);
-    assert.match(hdrChoices[file].note, file === 'gain.jpg' ? /headroom/ : file.startsWith('hlg') ? /HLG/ : /PQ/);
+    assert.match(hdrChoices[file].note, file.startsWith('gain.') ? /headroom/ : file.startsWith('hlg') ? /HLG/ : /PQ/);
   }
 });
 
@@ -518,4 +523,56 @@ test('WebGL 1 and 2 compile shaders and read back a drawn point', () => {
     assert.deepEqual(row.checks?.slice(0,2).map(check => [check.name,check.state]),
       [['Clear and read','pass'],['Shader draw','pass']]);
   }
+});
+
+test('AVIF and HEIC link a base and map to the same ISO metadata as JPEG', () => {
+  const file = name => readFileSync(join(root,'images','gain.' + name));
+  const jpeg = file('jpg');
+  const tag = Buffer.from('urn:iso:std:iso:ts:21496:-1\0');
+  const start = jpeg.lastIndexOf(tag) + tag.length;
+  const iso = jpeg.subarray(start,start+61);
+  assert.equal(iso[4],64);
+  for (const ext of ['avif','heic']) {
+    const path = join(root,'images','gain.' + ext);
+    assert.ok(existsSync(path),ext + ' gain map missing');
+    const data = file(ext);
+    assert.ok(data.includes(Buffer.from('dimg\0\x02\0\x02\0\x01\0\x03')),ext + ' base then map');
+    assert.ok(data.includes('tmap') && data.includes('altr'));
+    const iloc = data.indexOf('iloc');
+    const extent = id => {
+      const row = iloc+12+(id-1)*14;
+      assert.equal(data.readUInt16BE(row),id);
+      const offset = data.readUInt32BE(row+6);
+      return data.subarray(offset,offset+data.readUInt32BE(row+10));
+    };
+    assert.deepEqual(extent(2), Buffer.concat([Buffer.of(0),iso]));
+    assert.ok(extent(1).length > 32 && extent(3).length > 32);
+    assert.notDeepEqual(extent(1),extent(3));
+  }
+});
+
+test('JPEG XL has a gain-map bundle and two distinct codestreams', () => {
+  const path = join(root,'images','gain.jxl');
+  assert.ok(existsSync(path),'JPEG XL gain map missing');
+  const data = readFileSync(path);
+  const jpeg = readFileSync(join(root,'images','gain.jpg'));
+  const box = data.indexOf('jhgm');
+  assert.ok(box > 0);
+  assert.equal(data[box+4],0);
+  assert.equal(data.readUInt16BE(box+5),61);
+  assert.ok(jpeg.includes(data.subarray(box+7,box+68)));
+  const end = box-4+data.readUInt32BE(box-4);
+  const map = data.subarray(box+73,end);
+  const base = data.subarray(data.indexOf('jxlc')+4);
+  for (const stream of [base,map]) assert.equal(stream.readUInt16BE(0),0xff0a);
+  assert.notDeepEqual(base,map);
+});
+
+test('all four ISO gain map strips appear together with a direct link to each file', () => {
+  const {gainStrip, display} = results();
+  const files = ['gain.jpg','gain.avif','gain.heic','gain.jxl'];
+  assert.deepEqual(gainStrip.map(g => g.sample), files.map(f => 'images/' + f));
+  for (const strip of gainStrip) assert.equal(strip.link,strip.sample);
+  assert.match(display,/ISO 21496-1/);
+  assert.match(display,/headroom/);
 });

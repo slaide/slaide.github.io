@@ -1,5 +1,5 @@
 // Optional maintenance tool. The site and tests use the checked-in files directly.
-// Run with Node 22+, ImageMagick 7, libjpeg-turbo, libavif, libjxl, jxrlib and FFmpeg.
+// Run with Node 22+, ImageMagick 7, libjpeg-turbo, libavif, libheif (x265), libjxl, jxrlib and FFmpeg.
 import {execFileSync} from 'node:child_process';
 import {writeFileSync as write, readFileSync as read, mkdtempSync, rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
@@ -205,12 +205,82 @@ function jpegStep(fn, metadata) {
   const iso = app2(bytes('urn:iso:std:iso:ts:21496:-1\0', u32(0), metadata));
   return bytes(original.subarray(0,2), iso, original.subarray(2));
 }
-const base = jpegStep(n => srgb(n/203), Buffer.alloc(0));
+const baseSample = n => srgb(n/203);
+const gainSample = n => byte(Math.log2(n/203)/gainRange);
+const base = jpegStep(baseSample, Buffer.alloc(0));
 const ratios = [0,gainRange,0,gainRange,1,0,0].map(x => bytes(u32(Math.round(x*65536)), u32(65536)));
-const gain = jpegStep(n => byte(Math.log2(n/203)/gainRange), bytes(Buffer.of(64), ...ratios));
+const parameters = bytes(Buffer.of(64), ...ratios);
+const gain = jpegStep(gainSample, parameters);
 const total = base.length + 90;
 const mpf = app2(bytes('MPF\0MM',u16(42),u32(8),u16(3),
   u16(0xb000),u16(7),u32(4),'0100', u16(0xb001),u16(4),u32(1),u32(2),
   u16(0xb002),u16(7),u32(32),u32(50),u32(0),
   u32(0x030000),u32(total),u32(0),u32(0),u32(0),u32(gain.length),u32(total-10),u32(0)));
 write('gain.jpg', bytes(base.subarray(0,2), mpf, base.subarray(2), gain));
+
+// Use identical samples and ISO 21496-1 metadata across containers. Encoding
+// a pair of finished images with an automatic gain estimator would introduce
+// different offsets, chromaticities and headroom.
+const metadata = bytes(u32(0),parameters);
+const box = (type,...data) => {
+  const payload = bytes(type,...data);
+  return bytes(u32(4 + payload.length),payload);
+};
+const full = (type,...data) => box(type,u32(0),...data);
+for (const [layer,fn,primaries,transfer] of [['base',baseSample,1,13],['map',gainSample,2,2]]) {
+  const path = temp(layer);
+  write(path + '.ppm',bytes('P6\n' + width + ' ' + height + '\n255\n',Buffer.from(strip(fn))));
+  magick(path + '.ppm','-strip','png24:' + path + '.png');
+  avif('-q','100','-y','420','--cicp',primaries + '/' + transfer + '/6',path + '.png',path + '.avif');
+  run('heif-enc','-q','100','-p','lossless=1','--colour_primaries',String(primaries),
+    '--transfer_characteristic',String(transfer),'--matrix_coefficients','6',path + '.png','-o',path + '.heic');
+  jxl('--container=0',path + '.ppm',path + '.jxl');
+}
+
+// AVIF and HEIC both use a HEIF tone-map derived image. Copy only the
+// codec properties and payload of each single-image encoder output.
+function layerData(layer,ext,config) {
+  const file = read(temp(layer + '.' + ext));
+  function part(tag) {
+    const start = file.indexOf(tag) - 4;
+    if (start < 0 || file.indexOf(tag,start + 8) !== -1) throw Error('Expected one ' + tag);
+    return file.subarray(start,start + file.readUInt32BE(start));
+  }
+  if (part('iinf').readUInt16BE(12) !== 1) throw Error('Expected a single coded image');
+  return {config:part(config),pixels:part('mdat').subarray(8),colour:part('colr'),bits:part('pixi')};
+}
+for (const [ext,codec,config] of [['avif','av01','av1C'],['heic','hvc1','hvcC']]) {
+  const sdr = layerData('base',ext,config);
+  const map = layerData('map',ext,config);
+  const type = box('ftyp',ext,u32(0),ext,'mif1','tmap');
+  const tone = bytes(Buffer.of(0),metadata);
+  const item = (id,kind,hidden) => box('infe',u32(0x02000000 + hidden),u16(id),u16(0),kind,Buffer.of(0));
+  const location = (id,start,length) => bytes(u16(id),u16(0),u16(1),u32(start),u32(length));
+  // Item 1 is the primary SDR image. Item 2 combines items 1 and 3 in
+  // that order. Item 3 is the hidden gain image. Prefer 2 in the altr group.
+  function meta(start) {
+    return full('meta',
+      full('hdlr',u32(0),'pict',Buffer.alloc(13)),
+      full('pitm',u16(1)),
+      full('iloc',u16(0x4400),u16(3),location(1,start,sdr.pixels.length),
+        location(2,start + sdr.pixels.length,tone.length),
+        location(3,start + sdr.pixels.length + tone.length,map.pixels.length)),
+      full('iinf',u16(3),item(1,codec,0),item(2,'tmap',0),item(3,codec,1)),
+      full('iref',box('dimg',u16(2),u16(2),u16(1),u16(3))),
+      box('iprp',box('ipco',
+        full('ispe',u32(width),u32(height)),sdr.bits,sdr.config,sdr.colour,
+        full('pixi',Buffer.of(3,12,12,12)),box('colr','nclx',u16(9),u16(16),u16(0),Buffer.of(128)),
+        map.bits,map.config,map.colour),
+      full('ipma',u32(3),u16(1),Buffer.of(4,1,2,0x83,4),
+        u16(2),Buffer.of(3,1,5,6),u16(3),Buffer.of(4,1,7,0x88,9))),
+      box('grpl',full('altr',u32(4),u32(2),u32(2),u32(1))));
+  }
+  const header = meta(type.length + meta(0).length + 8);
+  write('gain.' + ext,bytes(type,header,box('mdat',sdr.pixels,tone,map.pixels)));
+}
+
+// JPEG XL jhgm v0. The alternate colour encoding and ICC profile are
+// omitted. Both layers are naked lossless codestreams.
+write('gain.jxl',bytes(box('JXL ',Buffer.from('0d0a870a','hex')),box('ftyp','jxl ',u32(0),'jxl '),
+  box('jhgm',Buffer.of(0),u16(metadata.length),metadata,Buffer.of(0),u32(0),read(temp('map.jxl'))),
+  box('jxlc',read(temp('base.jxl')))));

@@ -32,8 +32,8 @@ save them. The links under each section open other sites.
   The right adds 400, 650 and 1,000. For the sRGB guide, divide every
   luminance by 1,000 in linear light and then apply the sRGB transfer curve.
 * PQ uses absolute luminance. HLG assumes a 1,000-nit display and system
-  gamma of 1.2. The ISO gain map JPEG has identical SDR halves and boosts
-  only the three rightmost highlights according to display headroom.
+  gamma of 1.2. The four ISO gain map samples start with identical SDR
+  halves and boost just the last three highlights as headroom increases.
   Tone mapping can change the spacing or merge steps. A visual match cannot
   measure peak luminance. See [CSS Color HDR](https://www.w3.org/TR/css-color-hdr/).
 * Canvas export checks the returned MIME type, including the
@@ -72,9 +72,25 @@ Controller interaction lives in `gamepads.js` and language cases in `language.js
 For a new pattern, include independent expected samples and a reference PNG.
 The charts can be regenerated with `node tools/browser-checks/fixtures/make-images.mjs`.
 This overwrites the charts. It requires Node 22.15 or later, ImageMagick 7
-with the listed codecs, libjpeg-turbo, libavif, libjxl, jxrlib and FFmpeg.
+with the listed codecs, libjpeg-turbo, libavif, libheif with x265, libjxl,
+jxrlib and FFmpeg.
 The site uses the committed files directly. The checker has no runtime
 dependency on those tools.
+
+## ISO gain map fixtures
+
+The generator encodes the same two rasters and [ISO 21496-1 metadata](https://www.iso.org/standard/86775.html)
+in four containers. The map is neutral except for the last three steps. It
+spans log2(1000/203) stops with a linear gain curve and zero offsets.
+All four samples are visual tests. Loading a valid SDR base alone cannot
+prove that the browser applied the map.
+
+* JPEG uses two images, an MPF directory and APP2 metadata.
+* AVIF and HEIC use a HEIF `tmap` item referencing the SDR base and
+  hidden gain image in that order. Both layers use AV1 in AVIF and
+  HEVC in HEIC. FFmpeg can decode the two streams separately.
+* JPEG XL wraps two lossless codestreams in `jxlc` and `jhgm`.
+  `jxlinfo -v` reports the map and metadata sizes.
 
 ## Comparison images
 

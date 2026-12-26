@@ -183,7 +183,7 @@ function checkTitle(check) {
     purpose = 'Only the lower-left tile should show the background.';
   }
   if (check.group === 'hdr') {
-    purpose = check.file === 'gain.jpg' ? 'Increase highlight brightness as display headroom grows.' :
+    purpose = check.file.startsWith('gain.') ? 'Look for brighter highlights on the right as display headroom grows.' :
       'Preserve highlights above the reference white on the left.';
   }
   description.append(element('span','',check.label),element('small','purpose',purpose));
@@ -369,8 +369,9 @@ function selectHDR() {
   const file = byId('hdr-format').value;
   const image = byId('hdr-image');
   const info = byId('hdr-info');
-  if (file === 'gain.jpg') {
-    info.textContent = 'The JPEG starts with two identical SDR strips. The gain map brightens only the right highlights, according to the display’s available headroom. It can keep them distinct when PQ or HLG steps merge. Without the gain map the halves match.';
+  if (file.startsWith('gain.')) {
+    const format = formats.find(f => f.ext === file.split('.')[1]).name;
+    info.textContent = format + ' starts with identical SDR halves. The ISO gain map boosts only the right highlights to fit the available headroom. It can keep them distinct when PQ or HLG steps merge. If the halves match, the browser may be showing only the SDR base.';
   } else if (file.startsWith('hlg')) {
     info.textContent = 'HLG encodes relative light levels. The labels assume a 1,000-nit display with system gamma 1.2. The same signal can look different on a dimmer screen.';
   } else {
@@ -387,6 +388,32 @@ function selectHDR() {
   image.src = src;
 }
 byId('hdr-format').onchange = selectHDR;
+
+// Group the two HEIF containers together. A failed decode should look
+// different from a working SDR fallback.
+for (const id of ['jpeg','avif','heic','jxl']) {
+  const format = formats.find(f => f.id === id);
+  const [file] = format.hdr.find(([name]) => name.startsWith('gain.'));
+  const figure = element('figure');
+  const caption = element('figcaption','',format.name);
+  const link = element('a','','Open ' + file);
+  const src = 'images/' + file;
+  link.href = src;
+  caption.appendChild(link);
+  const strip = element('div','strip');
+  const image = element('img');
+  image.alt = format.name + ' · SDR base on the left and ISO gain map highlights on the right';
+  image.width = 384;
+  image.height = 64;
+  image.onerror = () => {
+    strip.hidden = true;
+    figure.appendChild(element('div','strip-error','This browser could not display the file.'));
+  };
+  strip.appendChild(image);
+  figure.append(caption,strip);
+  byId('gain-strips').appendChild(figure);
+  image.src = src;
+}
 byId('agent').textContent = navigator.userAgent;
 byId('display').textContent = displayInfo();
 if (location.protocol === 'file:') {
