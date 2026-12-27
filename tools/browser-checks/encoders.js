@@ -9,15 +9,6 @@ function clearTrials() {
   trialUrls.length = 0;
 }
 
-function trialImage(url) {
-  return new Promise((resolve,reject) => {
-    const img = new Image();
-    img.onload = () => resolve(img);
-    img.onerror = () => reject(new Error('Could not decode the image.'));
-    img.src = url;
-  });
-}
-
 // Read the actual chunk headers. An extended WebP may contain metadata or
 // alpha before the image data, including the strings VP8 or VP8L.
 function webpMode(data) {
@@ -115,6 +106,10 @@ function trialPreview(img, file, trial, output) {
   link.download = trial.motif + '-q' + tag + '.' + trial.extension;
   img.alt = 'Download ' + output.mode + ' at quality ' + tag;
   link.appendChild(img);
+  if (pictures[trial.motif]) {
+    link.className = 'picture';
+    applyCrop(img);
+  }
   box.appendChild(link);
   const caption = element('figcaption','', 'Quality ' + tag);
   caption.appendChild(element('small','',output.mode + ' · ' + output.bytes.toLocaleString() + ' B'));
@@ -138,7 +133,7 @@ async function runEncoderTrials() {
   const picture = input==='picture';
   const trial = {motif:picture ? byId('motif').value : input, format:format.id, extension:format.ext,
     requested:exportMime(format), method:byId('trial-api').value, outputs:[]};
-  const controls = [button,byId('motif'),byId('trial-input'),byId('trial-format'),byId('trial-api')];
+  const controls = [button,byId('run-decoder'),byId('motif'),byId('trial-input'),byId('trial-format'),byId('trial-api')];
   for (const node of controls) node.disabled = true;
   clearTrials();
   status.textContent = picture ? 'Opening the PNG…' : 'Drawing the test pattern…';

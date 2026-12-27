@@ -285,9 +285,9 @@ const interfaces = {
     }],
     ['OffscreenCanvas','OffscreenCanvas','Paint and read a pixel on a detached 2D canvas.',offscreen],
     ['ImageBitmap','Window/createImageBitmap','Copy a pixel to a bitmap, clear the canvas and draw it back.',bitmap],
-    ['ImageDecoder','ImageDecoder','Query WebCodecs still image types separately from the image table.',() => {
+    ['ImageDecoder','ImageDecoder','Query still image types. Use Time decodes in Compare images to measure the selected files.',() => {
       if (!window.ImageDecoder) return fail('ImageDecoder unavailable');
-      return codecs([['PNG','image/png'],['WebP','image/webp'],['AVIF','image/avif'],['JPEG XL','image/jxl']],
+      return codecs([['PNG','image/png'],['JPEG','image/jpeg'],['WebP','image/webp'],['AVIF','image/avif'],['JPEG XL','image/jxl']],
         type => ImageDecoder.isTypeSupported(type));
     }]
   ],
@@ -480,7 +480,7 @@ Promise.all([imagesReady, ...tasks]).then(() => {
   save.onclick = () => {
     const result = {date:new Date().toISOString(), browser:navigator.userAgent, display:byId('display').textContent,
       secureContext:window.isSecureContext, crossOriginIsolated:window.crossOriginIsolated,
-      images:reports, encoderTrials, apis:apiResults, gamepads, javascript:languageResults};
+      images:reports, decoderTrials, encoderTrials, apis:apiResults, gamepads, javascript:languageResults};
     const link = element('a');
     link.download = 'browser-checks.json';
     link.href = URL.createObjectURL(new Blob([JSON.stringify(result,null,2)],{type:'application/json'}));

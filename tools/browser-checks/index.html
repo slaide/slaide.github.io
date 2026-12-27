@@ -105,35 +105,76 @@
 
   <section id="compare">
     <h2>Compare images</h2>
-    <p>Look at the feather detail in the photo, then try the illustration for sharp edges and transparency.
-      Open either image to see it at full size.</p>
-    <p class="disclosure">The kingfisher photograph and clip art are both AI-generated.</p>
+    <p id="zoom-help">Select a detail in either image to zoom in on both. Drag or use the arrow keys to pan. Choose Fit to see the whole bird.</p>
     <div class="filters choices">
       <label>Subject
-        <select id="motif"><option value="photo">Photograph</option><option value="art">Clip art</option></select>
+        <select id="motif"><option value="photo">Photograph</option><option value="art">Vector illustration</option></select>
       </label>
       <label>Compare PNG with
         <select id="encoding">
           <option value="jpg">JPEG</option><option value="webp">WebP</option>
           <option value="avif">AVIF</option><option value="jxl">JPEG XL</option>
+          <option value="svg" id="svg-option" hidden disabled>SVG</option>
         </select>
       </label>
+      <div class="compare-tools">
+        <div id="zoom" role="group" aria-label="Zoom both images">
+          <button type="button" value="1" aria-pressed="true">Fit</button>
+          <button type="button" value="2">2×</button>
+          <button type="button" value="4">4×</button>
+          <button type="button" value="8">8×</button>
+          <button type="button" value="16">16×</button>
+        </div>
+        <div class="compare-actions">
+          <button id="show-difference" type="button" aria-pressed="false" aria-controls="difference">Difference ×8</button>
+          <button id="run-decoder" type="button">Time decodes</button>
+        </div>
+      </div>
     </div>
+    <p id="decoder-status" role="status"></p>
+    <p id="difference-note" role="status"></p>
     <div class="pair">
       <figure>
-        <a id="open-reference" href="examples/photo.png"><img id="reference" width="512" height="512" src="examples/photo.png" alt="PNG reference"></a>
-        <figcaption id="reference-size">PNG reference</figcaption>
+        <figcaption>
+          <a id="open-reference" href="examples/photo.png">PNG reference</a>
+          <span id="reference-size"></span><span id="reference-time"></span>
+        </figcaption>
+        <button class="viewport" type="button" aria-describedby="zoom-help">
+          <img id="reference" draggable="false" width="1024" height="1024" src="examples/photo.png" alt="PNG reference">
+          <span hidden>Could not display</span>
+        </button>
       </figure>
       <figure>
-        <a id="open-sample" href="examples/photo.jpg"><img id="sample" width="512" height="512" src="examples/photo.jpg" alt="Selected encoding"></a>
-        <figcaption id="sample-size" aria-live="polite">JPEG</figcaption>
+        <figcaption aria-live="polite">
+          <a id="open-sample" href="examples/photo.jpg">JPEG</a>
+          <span id="sample-size"></span><span id="sample-time"></span>
+        </figcaption>
+        <button class="viewport" type="button" aria-describedby="zoom-help">
+          <img id="sample" draggable="false" width="1024" height="1024" src="examples/photo.jpg" alt="JPEG sample">
+          <canvas id="difference" hidden aria-label="Amplified RGB difference from PNG"></canvas>
+          <span hidden>Could not display</span>
+        </button>
       </figure>
     </div>
-    <p class="fine">Both images use the same 512 × 512 source. JPEG uses a white background. File sizes apply to these encoder settings only.</p>
+    <p id="image-guide"></p>
+    <p class="fine">Photo cropped and re-encoded from
+      <a href="https://commons.wikimedia.org/wiki/File:Common_kingfisher_on_a_branch_01.jpg">Common kingfisher on a branch 01</a>
+      by Alexis Lours (<a href="https://creativecommons.org/licenses/by/2.0/">CC BY 2.0</a>). AI-authored SVG illustration.</p>
+    <details class="notes">
+      <summary>How decode time is measured</summary>
+      <p>Each run decodes both files five times at their original size, regardless of zoom. Pairs use
+        ImageDecoder when it supports both formats. Otherwise the browser opens each file in a fresh
+        image element and calls createImageBitmap. This includes rasterizing SVG.
+        The timer starts with the file in memory and stops when the first complete frame
+        or bitmap is ready. It includes setup and scheduling. Downloads and screen drawing are excluded.</p>
+      <p>The labels show the median. Save results keeps all five readings. Caching, other work and clock
+        precision affect these numbers. Compare results from the same API and image size.</p>
+    </details>
     <div id="encoders">
       <h3>Try your browser’s encoder</h3>
       <p>Try four quality settings on the selected kingfisher or a generated test pattern.
-        Each file is reopened and checked against the source canvas. Select a preview to download it.</p>
+        Each file is reopened and checked against the source canvas. Picture previews follow the zoom above.
+        Select a preview to download the whole file.</p>
       <div class="filters choices">
         <label>Input
           <select id="trial-input">
@@ -164,7 +205,7 @@
           reveals lost shades at lower quality. Odd sizes stress row padding and
           partial blocks. The single pixel is magenta at alpha 128. Pattern previews fill the square
           so even one row is visible. Downloads keep their original dimensions.</p>
-        <p>The patterns start at quality 0. The picture starts at 0.1 and uses 256 × 256 for icons.
+        <p>The patterns start at quality 0. The picture starts at 0.1 and uses 512 × 512 pixels, or 256 × 256 for icons.
           Some encoders ignore quality or switch codecs. Save results includes the largest errors and
           timings for each file.</p>
         <p>Export measures the canvas call through URL or Blob delivery. Readback measures opening
@@ -347,6 +388,7 @@
 <script src="formats.js"></script>
 <script src="signatures.js"></script>
 <script src="checks.js"></script>
+<script src="compare.js"></script>
 <script src="encoders.js"></script>
 <script src="gamepads.js"></script>
 <script src="language.js"></script>

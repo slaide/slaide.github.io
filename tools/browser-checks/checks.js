@@ -224,6 +224,15 @@ function loadSample(check, decode, source) {
   });
 }
 
+function trialImage(url) {
+  return new Promise((resolve,reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error('Could not decode the image.'));
+    img.src = url;
+  });
+}
+
 // Keep the generated preview out of reports and the JSON download.
 const exportPreviews = new Map();
 function exportMime(format) {
@@ -565,29 +574,6 @@ async function runImages() {
     passed('pixels') + ' pixel matches · ' + passed('encode') + ' exports verified';
 }
 
-// Byte lengths of the checked-in encodings. Switching never fetches a
-// second copy merely to discover its length.
-const sizes = {
-  photo:{png:422274, jpg:46909, webp:33836, avif:22532, jxl:34209},
-  art:{png:130328, jpg:21252, webp:24412, avif:16587, jxl:29243}
-};
-function compareImages() {
-  const motif = byId('motif').value;
-  const type = byId('encoding').value;
-  for (const id of ['sample','reference']) {
-    const ext = id === 'sample' ? type : 'png';
-    const name = {png:'PNG reference', jpg:'JPEG', webp:'WebP', avif:'AVIF', jxl:'JPEG XL'}[ext];
-    const src = 'examples/' + motif + '.' + ext;
-    const caption = byId(id + '-size');
-    const label = name + ' · ' + (sizes[motif][ext]/1024).toFixed(1) + ' KiB';
-    const image = byId(id);
-    caption.textContent = label;
-    image.onerror = () => { caption.textContent = label + ' · Could not display'; };
-    image.alt = (motif === 'art' ? 'Illustrated' : 'Photographed') + ' kingfisher · ' + name;
-    byId('open-' + id).href = src;
-    image.src = src;
-  }
-}
 function displayInfo() {
   const matches = feature => window.matchMedia && window.matchMedia('(' + feature + ')').matches;
   const gamut = matches('color-gamut: rec2020') ? 'Rec. 2020' : matches('color-gamut: p3') ? 'P3' :
@@ -596,7 +582,6 @@ function displayInfo() {
   return 'Reported colour gamut · ' + gamut + '     Dynamic range · ' + range;
 }
 
-byId('motif').onchange = byId('encoding').onchange = compareImages;
 function selectHDR() {
   const file = byId('hdr-format').value;
   const image = byId('hdr-image');
@@ -652,6 +637,5 @@ if (location.protocol === 'file:') {
   byId('notice').hidden = false;
   byId('notice').textContent = 'Local files may block pixel reads. Use localhost or HTTPS for the full check.';
 }
-compareImages();
 const imagesReady = runImages();
 selectHDR();

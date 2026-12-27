@@ -158,26 +158,51 @@ for a loaded strip.
 
 ## Comparison images
 
-The two original kingfishers were generated with the built-in imagegen tool.
-The 512 × 512 PNGs in `examples/` are the comparison masters. The JPEG
-uses quality 78 over white, WebP uses quality 75, AVIF uses quality 52,
-and JPEG XL uses distance 2. File sizes compare these particular files.
-If you re-encode them, update the byte lengths in `checks.js`.
+Click either picture to inspect the same detail at 8×. The zoom buttons
+start at the eye. Drag, tap to recenter or pan with the arrow keys. Fit or
+Escape returns to the whole image. Changing the encoding preserves the
+crop, including on the four picture export previews. The links above the
+images open the original files. All measurements use the whole image.
 
-<details>
-<summary>Generation prompts</summary>
+**Difference ×8** replaces the right raster with the absolute difference
+from the PNG. The checker draws both over white to match the JPEG background.
+Each RGB channel is amplified eightfold and clipped at 255 for display.
+Black means all three channels match. The reported mean uses the original
+0–255 errors across all channels and pixels. Transparency is checked
+separately in the canvas encoder tests. The SVG stays a live vector image
+at every zoom level, so the fixed pixel grid comparison is hidden for SVG.
 
-```text
-Use case: photorealistic-natural
-Asset type: photograph for a browser image codec comparison, square composition.
-A true-to-life, sharply detailed wildlife photograph of one common kingfisher, perched on a slender diagonal twig. The bird faces right in profile with its entire long black beak, both little red feet and tail inside the frame. The bird fills most of the square. Vivid turquoise and cobalt spotted feathers, warm burnt-orange breast, white neck patch, tiny catchlight in the eye. Soft morning sidelight, natural textures, soft green and blue river bokeh in the distance with a few bright circular water glints, subtle smooth gradients behind the fine feather details. Image goes all the way to the edges. No words, markings, borders or watermark.
+**Time decodes** reads the two files into memory and times five fresh
+decodes per file. When both types are supported by WebCodecs, timing starts
+before constructing ImageDecoder and ends with the first complete frame.
+Otherwise both files use a new image element with a fresh Blob URL followed
+by createImageBitmap, including rasterization for SVG. Both paths check
+the dimensions and release the frame or bitmap each time. The page shows
+median milliseconds. Save results includes the API, individual readings,
+median, byte counts, dimensions and errors in `decoderTrials`.
+Downloads and screen drawing are excluded. Setup, scheduling, caching and
+clock precision can affect these local measurements. Compare like sizes
+and APIs.
 
-Use case: illustration-story
-Asset type: square clip art for testing image transparency and compression.
-Original flat vector-style clip art of one common kingfisher perched on a slender diagonal twig. Facing right in profile, long black pointed beak, little red feet, short tail. Iconic graphic silhouette, crisp precisely curved edges and bold solid areas of turquoise, deep navy, warm orange, white. A few rows of tiny pale turquoise spots on crown and wing, clever negative spaces. Contemporary natural history graphic, elegant and beautifully simplified. Fill the square with the entire bird and the short twig, with clear breathing room all around. Transparent background, clean cutout with natural alpha edges. No sticker outline, shadow, gradient, texture, letters, border, watermark, scenery or other subjects.
-```
+### Sources and regeneration
 
-</details>
+* `examples/photo.png` is a crop of [Common kingfisher on a branch 01](https://commons.wikimedia.org/wiki/File:Common_kingfisher_on_a_branch_01.jpg)
+  © Alexis Lours, [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/).
+  The 3933 × 2622 original was converted from Adobe RGB to sRGB, cropped
+  to 1540 × 1540 at (1560, 588), resized to 1024 × 1024 and stripped of
+  metadata. The thumbnail and comparison files are re-encodings of this crop.
+* `examples/art.svg` is an original AI-authored drawing made of paths,
+  circles and reusable shapes with a transparent background. Its 512 × 512
+  PNG rendering supplies the pixels for all the illustration encodings.
+  The canvas encoder trials use 512 × 512 for both subjects, or 256 × 256
+  for icons.
+
+Run `node tools/browser-checks/fixtures/make-examples.mjs` to rebuild the
+thumbnails and comparison files from these two masters. It needs rsvg-convert,
+ImageMagick, cwebp, avifenc and cjxl. Copy the printed byte counts into
+`pictures` in `compare.js`. JPEG uses quality 78 over white, WebP uses
+quality 75, AVIF uses quality 52 and JPEG XL uses distance 2. Sizes and
+errors describe these specific files and settings.
 
 ## Decoder variants
 

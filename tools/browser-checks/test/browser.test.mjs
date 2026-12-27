@@ -101,10 +101,78 @@ function inspect() {
     get('filter').value = 'jpeg';
     get('filter').dispatchEvent(new Event('input'));
     const matches = [...document.querySelectorAll('tr[data-format]')].filter(row => row.offsetHeight).map(row => row.dataset.format);
+    const viewer = {photoTypes:[...get('encoding').options].filter(o=>!o.disabled).map(o=>o.value)};
+    if (typeof pictures!=='undefined') viewer.pictures = pictures;
+    const readPixels = (id,side) => {
+      const canvas = document.createElement('canvas');
+      canvas.width = canvas.height = side;
+      // Match the checker's readback mode. GPU and CPU JPEG chroma
+      // upsampling can give slightly different channel values.
+      const ctx = canvas.getContext('2d',{willReadFrequently:true});
+      ctx.drawImage(get(id),0,0);
+      return ctx.getImageData(0,0,side,side).data;
+    };
+    if (get('run-decoder')) {
+      await runDecoderTrials();
+      viewer.photo = get('compare').innerText;
+    }
+    if (get('show-difference')) {
+      await Promise.all(['sample','reference'].map(id=>get(id).decode()));
+      get('show-difference').click();
+      const canvas = get('difference');
+      const ctx = canvas.getContext('2d');
+      const pixels = ctx.getImageData(0,0,1024,1024).data;
+      const ref = readPixels('reference',1024), jpg = readPixels('sample',1024);
+      let sum = 0, wrong = 0;
+      for (let i=0;i<ref.length;i++) {
+        if (i%4===3) continue;
+        const error = Math.abs(ref[i]-jpg[i]);
+        sum += error;
+        if (pixels[i]!==Math.min(error*8,255)) wrong++;
+      }
+      get('zoom').querySelector('[value="4"]').click();
+      viewer.diff = {mean:sum/(1024*1024*3),wrong,visible:!canvas.hidden,
+        caption:get('difference-note').textContent,
+        ratio:canvas.getBoundingClientRect().width/get('reference').getBoundingClientRect().width};
+    }
     get('motif').value = 'art';
     get('motif').dispatchEvent(new Event('change'));
+    if (viewer.diff) viewer.diff.reset = get('difference').hidden && get('show-difference').hidden;
+    const view = id => {
+      const img = get(id), frame = img.parentElement.getBoundingClientRect();
+      const rect = img.getBoundingClientRect();
+      return [rect.width/frame.width,rect.height/frame.height,(frame.x-rect.x)/rect.width,(frame.y-rect.y)/rect.height];
+    };
+    viewer.art = get('sample').getAttribute('src');
+    if (viewer.art === 'examples/art.svg') {
+      await Promise.all(['sample','reference'].map(id=>get(id).decode()));
+      const ref = readPixels('reference',512);
+      viewer.coverage = ref.filter((v,i)=>i%4===3 && v===255).length;
+      viewer.raster = {};
+      measureTrial(ref,readPixels('sample',512),viewer.raster);
+      viewer.svgLink = get('open-sample').getAttribute('href');
+      viewer.fresh = get('sample-time').textContent;
+      await runDecoderTrials();
+      viewer.vector = get('compare').innerText;
+    }
+    if (get('zoom')) {
+      const frame = get('sample').parentElement;
+      const bounds = frame.getBoundingClientRect();
+      frame.dispatchEvent(new MouseEvent('click',{bubbles:true,detail:1,
+        clientX:bounds.left+bounds.width*.75,clientY:bounds.top+bounds.height*.25}));
+      viewer.zoom = [view('reference'),view('sample')];
+      frame.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true}));
+      viewer.pan = [view('reference'),view('sample')];
+      viewer.overflow = get('compare').scrollWidth-get('compare').clientWidth;
+    }
     get('encoding').value = 'webp';
     get('encoding').dispatchEvent(new Event('change'));
+    if (get('zoom')) {
+      viewer.switched = view('sample');
+      viewer.cleared = get('sample-time').textContent;
+      get('zoom').querySelector('[value="1"]').click();
+      viewer.fit = [view('reference'),view('sample')];
+    }
     get('filter').value = '';
     get('filter').dispatchEvent(new Event('input'));
     const table = document.querySelector('.scroll');
@@ -167,6 +235,7 @@ function inspect() {
     manual.dispatchEvent(new Event('change'));
     const trials = {};
     if (get('run-encoder')) {
+      get('zoom')?.querySelector('[value="8"]').click();
       for (const [id,method] of [['jpeg','toDataURL'],['webp','convertToBlob'],['gif','toDataURL'],['png','toBlob']]) {
         get('trial-format').value = id;
         get('trial-api').value = method;
@@ -178,9 +247,15 @@ function inspect() {
           overflow:get('trial-grid').scrollWidth-get('trial-grid').clientWidth
         };
       }
+      const scales = () => [...get('trial-grid').querySelectorAll('img')].map(img=>
+        img.getBoundingClientRect().width/img.parentElement.getBoundingClientRect().width);
+      viewer.previews = scales();
+      get('zoom')?.querySelector('[value="2"]').click();
+      viewer.rescaled = scales();
     }
     get('save').click();
     const saved = await (await fetch(download)).json();
+    viewer.trials = saved.decoderTrials;
     const edges = {};
     if (get('trial-input')) {
       for (const [pattern,method] of [['alpha','toDataURL'],['row','toBlob'],['column','convertToBlob'],['pixel','toDataURL']]) {
@@ -192,6 +267,8 @@ function inspect() {
         await runEncoderTrials();
         edges[pattern] = {
           cleared, text:get('trial-grid').textContent,
+          previewScale:get('trial-grid').querySelector('img').getBoundingClientRect().width /
+            get('trial-grid').querySelector('a').getBoundingClientRect().width,
           links:[...get('trial-grid').querySelectorAll('a')].map(a=>a.download),
           overflow:get('trial-grid').scrollWidth-get('trial-grid').clientWidth
         };
@@ -356,7 +433,7 @@ function inspect() {
       padTest.empty = get('pad-status').innerText;
     }
     const result = {edges,trials,trialReport:saved.encoderTrials,variants,exports,exportFailures,probeCases,probes,gainReview,gainStrip, padTest, gamepads:saved.gamepads, expanded, language, tileGap, apiRows, apis:saved.apis, deviceCalls:window.deviceCalls, help, hdrGuide, clipped, simulated, hdrChoices, display, comparison, rows, matches, details, verdict, tableOverflow, wrong, review, api, pairs, text: document.body.innerText,
-      reference: get('reference').getAttribute('src'), sample: get('sample').getAttribute('src'),
+      viewer, reference: get('reference').getAttribute('src'), sample: get('sample').getAttribute('src'),
       links: [...document.links].map(a => a.getAttribute('href'))};
     await send(result);
   }, 50);
@@ -663,8 +740,96 @@ test('the wide-gamut guides show flat red and a diamond beside the live P3 file'
   assert.match(display, /profile/i);
 });
 
-test('the comparison discloses AI generation for both subjects', () => {
-  assert.match(results().comparison, /photograph.*clip art.*both AI-generated/i);
+test('the comparison credits the wildlife photograph and identifies the SVG artwork', () => {
+  const {comparison,links} = results();
+  assert.match(comparison,/Alexis Lours/i);
+  assert.ok(links.includes('https://commons.wikimedia.org/wiki/File:Common_kingfisher_on_a_branch_01.jpg'));
+  assert.ok(links.includes('https://creativecommons.org/licenses/by/2.0/'));
+  assert.match(comparison,/AI.*SVG/i);
+  assert.doesNotMatch(comparison,/both AI-generated/i);
+  const png = readFileSync(join(root,'examples/photo.png'));
+  assert.deepEqual([png.readUInt32BE(16),png.readUInt32BE(20)],[1024,1024]);
+});
+
+test('the illustration opens as vector paths beside a matching transparent raster', () => {
+  const {viewer} = results();
+  assert.equal(viewer.art,'examples/art.svg');
+  assert.equal(viewer.svgLink,viewer.art);
+  assert.ok(!viewer.photoTypes.includes('svg'));
+  const svg = readFileSync(join(root,viewer.art),'utf8');
+  assert.match(svg,/viewBox="0 0 512 512"/);
+  assert.match(svg,/<path\b/);
+  assert.doesNotMatch(svg,/<image\b|data:|<foreignObject/i);
+  assert.ok(viewer.coverage > 50000 && viewer.coverage < 200000);
+  assert.ok(viewer.raster.rgbError < 2 && viewer.raster.alphaError < 2, JSON.stringify(viewer.raster));
+});
+
+test('both images zoom at the selected point, pan together and keep the crop across formats', () => {
+  const {zoom,pan,switched,fit,overflow} = results().viewer;
+  assert.ok(zoom && zoom[0][0]>=4,'Missing detail view');
+  const near = (a,b) => assert.ok(Math.abs(a-b)<.01,a+' vs '+b);
+  for (const [left,right] of [zoom,pan]) {
+    left.forEach((v,i)=>near(v,right[i]));
+    near(left[0],left[1]);
+  }
+  near(zoom[0][2]+.5/zoom[0][0],.75);
+  near(zoom[0][3]+.5/zoom[0][1],.25);
+  assert.ok(pan[0][2]>zoom[0][2]);
+  switched.forEach((v,i)=>near(v,pan[0][i]));
+  for (const rect of fit) rect.forEach((v,i)=>near(v,i<2 ? 1 : 0));
+  assert.ok(overflow<=1,'Zoom enlarged the page');
+});
+
+test('all comparison byte counts match the checked-in encodings', () => {
+  const {pictures} = results().viewer;
+  for (const name of ['photo','art']) {
+    const types = ['png','jpg','avif','webp','jxl'];
+    if (name==='art') types.push('svg');
+    for (const ext of types) {
+      const file = name+'.'+ext;
+      assert.equal(pictures?.[name].bytes[ext],readFileSync(join(root,'examples',file)).length,file);
+    }
+  }
+});
+
+test('only picture exports follow the selected detail at all four qualities', () => {
+  const {viewer,edges} = results();
+  assert.deepEqual(viewer.previews,[8,8,8,8]);
+  assert.deepEqual(viewer.rescaled,[2,2,2,2]);
+  for (const pattern of ['alpha','row','column','pixel']) assert.equal(edges[pattern].previewScale,1);
+});
+
+test('the difference view amplifies RGB changes, keeps the original mean and follows zoom', () => {
+  const {diff} = results().viewer;
+  assert.ok(diff?.visible,'Missing pixel comparison');
+  assert.ok(diff.mean>0 && diff.caption.includes(diff.mean.toFixed(2)));
+  assert.equal(diff.wrong,0);
+  assert.equal(diff.ratio,1);
+  assert.ok(diff.reset,'Switching to SVG must clear the raster comparison');
+});
+
+test('decoder trials time in-memory frames and SVG rasterization and save measurements only', () => {
+  const {trials,photo,vector,fresh,cleared} = results().viewer;
+  assert.equal(trials?.length,2);
+  assert.equal(trials[0].method,'ImageDecoder');
+  assert.equal(trials[1].method,'createImageBitmap');
+  assert.match(photo,/ImageDecoder.*ms/s);
+  assert.match(vector,/createImageBitmap.*ms/s);
+  assert.equal(fresh,'');
+  assert.equal(cleared,'');
+  for (const [trial,motif,ext,side] of [[trials[0],'photo','jpg',1024],[trials[1],'art','svg',512]]) {
+    assert.equal(trial.motif,motif);
+    assert.deepEqual(trial.files.map(f=>f.file),[motif+'.png',motif+'.'+ext]);
+    for (const f of trial.files) {
+      assert.equal(f.bytes,readFileSync(join(root,'examples',f.file)).length);
+      assert.deepEqual([f.width,f.height],[side,side]);
+      assert.equal(f.samplesMs.length,5);
+      assert.ok(f.samplesMs.every(n=>Number.isFinite(n) && n>=0));
+      assert.equal(f.decodeMs,f.samplesMs.toSorted((a,b)=>a-b)[2]);
+    }
+  }
+  assert.doesNotMatch(JSON.stringify(trials),/data:|blob:|base64,/);
+  assert.equal(results().apis.ImageDecoder.checks.find(c=>c.name==='JPEG').state,'pass');
 });
 
 test('every API links to its documentation and explains the saved result', () => {
