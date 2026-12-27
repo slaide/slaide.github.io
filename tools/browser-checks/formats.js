@@ -174,7 +174,7 @@ const formats = [
     resources:[['PAM specification','https://netpbm.sourceforge.net/doc/pam.html']],
     mime:'image/x-portable-arbitrarymap', alpha:true},
   {id:'hdr', name:'Radiance HDR', ext:'hdr',
-    about:"The Radiance sample stores linear light with one shared exponent per pixel. A decoder that tone maps the preview can display all eight tiles while changing their sRGB values.",
+    about:"The Radiance sample stores linear light with one shared exponent per pixel. Pixels compares the canvas with sRGB. Encode also checks the stored linear RGBE values, so it can recognise a correct export even when the canvas tone maps the preview.",
     resources:[['Radiance file format','https://radsite.lbl.gov/radiance/refer/Notes/picture_format.html']],
     mime:'image/vnd.radiance', tolerance:4},
   {id:'exr', name:'OpenEXR', ext:'exr',

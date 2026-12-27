@@ -136,17 +136,29 @@ function inspectPixels(image, check) {
     ctx.drawImage(image, 0, 0);
     const data = ctx.getImageData(0,0,64,32).data;
     const expected = targets[check.reference];
+    const tiles = expected.map((_,i) => {
+      const offset = 4 * (8 + 16 * (i % 4) + 64 * (8 + 16 * (i >> 2)));
+      return Array.from(data.slice(offset,offset+4));
+    });
+    let extra = '';
+    if (check.file==='chart.hdr' || check.export?.rgbe) {
+      check.previewCurve = radiancePreview(tiles,expected,check.tolerance);
+      const raw = check.export?.rgbe;
+      if (raw?.state==='pass' && check.previewCurve)
+        return record(check,'pass',raw.note+' Canvas preview matched '+check.previewCurve+'.');
+      if (check.previewCurve==='ACES fit') extra = ' All eight tiles match an ACES tone-mapped preview.';
+      if (raw) extra += ' '+raw.note;
+    }
     let worst = 0;
     for (let i = 0; i < 8; ++i) {
-      const offset = 4 * (8 + 16 * (i % 4) + 64 * (8 + 16 * (i >> 2)));
-      const actual = Array.from(data.slice(offset, offset+4));
+      const actual = tiles[i];
       const [r,g,b,a=255] = expected[i];
       // RGB in a fully transparent pixel has no observable meaning.
       const error = Math.max(Math.abs(actual[3]-a), a ? Math.max(Math.abs(actual[0]-r),
         Math.abs(actual[1]-g), Math.abs(actual[2]-b)) : 0);
       if (error > check.tolerance) {
         record(check, 'fail', 'Tile ' + (i+1) + ' expected ' + [r,g,b,a].join(', ') +
-          ' ±' + check.tolerance + '. Read ' + actual.join(', ') + '.');
+          ' ±' + check.tolerance + '. Read ' + actual.join(', ') + '.' + extra);
         return;
       }
       worst = Math.max(worst, error);
@@ -246,6 +258,10 @@ function encode(format, check) {
     evidence.signature = hasImageSignature(format.id,bytes);
     if (!evidence.signature) return record(check,'fail','The file signature does not match ' + mime + '.');
     exportPreviews.set(check,data);
+    if (format.id==='hdr') {
+      evidence.rgbe = readRadianceChart(bytes,targets[check.reference]);
+      if (evidence.rgbe.state==='fail') return record(check,'fail',evidence.rgbe.note);
+    }
     return loadSample(check,null,data);
   } catch (error) {
     record(check,'unknown','Canvas export unavailable. ' + error.message);

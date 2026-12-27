@@ -60,6 +60,11 @@ VP8 to VP8L is identified from the bitstream.
   reopen the file. Click an export thumbnail to download the bytes. Saved
   reports include the type, signature result, byte count and dimensions
   when available. The data URLs stay in memory.
+* Radiance exports get a separate linear-light check for the eight RGBE
+  samples. With a matching file the preview can match sRGB or the ACES
+  fitted curve across all eight tiles. The Pixels column still compares
+  against sRGB and flags any difference. Other tone curves can change the
+  preview even if the stored samples pass.
 * Web APIs use local operations such as reading pixels, executing a tiny
   WebAssembly function and exchanging worker messages. The WebGPU check
   distinguishes a missing interface from [no available adapter](https://developer.mozilla.org/en-US/docs/Web/API/GPU/requestAdapter).

@@ -47,3 +47,69 @@ function hasImageSignature(id, bytes) {
     default: return false;
   }
 }
+
+// The Radiance canvas preview can be tone mapped. Check the actual linear
+// samples in an exported 64 × 32 chart before attributing an error to storage.
+function linearChannel(code) {
+  const x = code/255;
+  return x<=.04045 ? x/12.92 : ((x+.055)/1.055)**2.4;
+}
+
+function readRadianceChart(bytes, expected) {
+  const header = /^(?:#\?RADIANCE|#\?RGBE)\r?\n([\s\S]*?)\r?\n\r?\n-Y (\d+) \+X (\d+)\r?\n/.exec(bytes);
+  if (!header || !header[1].includes('FORMAT=32-bit_rle_rgbe'))
+    return {state:'unknown',note:'Unrecognised RGBE header or orientation.'};
+  if (+header[2]!==32 || +header[3]!==64) return {state:'fail',note:'Expected a 64 × 32 RGBE chart.'};
+  const invalid = {state:'fail',note:'Incomplete or invalid RGBE scanline.'};
+  const row = new Uint8Array(64*4);
+  let pos = header[0].length;
+  const next = () => bytes.charCodeAt(pos++);
+  let worst = 0;
+  for (let y=0;y<32;y++) {
+    if (bytes.slice(pos,pos+4)==='\x02\x02\x00\x40') {
+      pos+=4;
+      for (let c=0;c<4;c++) {
+        for (let x=0;x<64;) {
+          const code = next();
+          const count = code>128 ? code-128 : code;
+          if (!count || x+count>64) return invalid;
+          const value = code>128 ? next() : null;
+          for (let j=0;j<count;j++) row[4*(x++)+c] = value===null ? next() : value;
+        }
+      }
+    } else {
+      for (let i=0;i<row.length;i+=4) {
+        if (bytes.slice(pos,pos+3)==='\x01\x01\x01')
+          return {state:'unknown',note:'Legacy RGBE runs need visual review.'};
+        for (let j=0;j<4;j++) row[i+j]=next();
+      }
+    }
+    if (pos>bytes.length) return invalid;
+    if (y%16!==8) continue;
+    for (let x=8;x<64;x+=16) {
+      const i = (y>>4)*4 + (x>>4);
+      const offset = 4*x;
+      const scale = 2**(row[offset+3]-136);
+      for (let c=0;c<3;c++) {
+        const error = Math.abs(row[offset+c]*scale-linearChannel(expected[i][c]));
+        if (scale>1/128 || error>scale+1e-7)
+          return {state:'fail',note:'Linear RGBE values differ on tile '+(i+1)+'.'};
+        worst = Math.max(worst,error);
+      }
+    }
+  }
+  return {state:'pass',maxLinearError:worst,note:'All eight linear RGBE tiles match within one mantissa step.'};
+}
+
+// Identify one curve for the entire image. Keep the ordinary sRGB pixel
+// verdict independent of a recognised tone-mapped preview.
+function radiancePreview(actual, expected, tolerance) {
+  function aces(code) {
+    const x = linearChannel(code);
+    const v = x*(2.51*x+.03)/(x*(2.43*x+.59)+.14);
+    return Math.round(255*(v<=.0031308 ? 12.92*v : 1.055*v**(1/2.4)-.055));
+  }
+  const matches = convert => expected.every((rgb,i) => actual[i][3]===255 &&
+    rgb.every((code,c) => Math.abs(actual[i][c]-convert(code))<=tolerance));
+  return matches(v=>v) ? 'sRGB' : matches(aces) ? 'ACES fit' : null;
+}
