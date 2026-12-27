@@ -81,7 +81,7 @@
       <summary>How to read the results</summary>
       <p>Decode checks the size of the main sample. Pixels compares the centre of eight tiles in an sRGB canvas.
         Each file has a tolerance for rounding or compression. Alpha checks transparency and ICC checks conversion
-        from Display P3. Variants counts additional files that match, including high bit depths and alternative compression modes.</p>
+        from Display P3. Variants counts additional checks that pass, including the separate progressive preview test. An untested preview can mean the decoder waited for the rest of the file.</p>
       <p>Encode draws a fresh chart and calls <code>canvas.toDataURL</code>. A pass requires the requested MIME type,
         a matching file signature, the correct dimensions and eight matching tiles after reopening the export.
         A PNG fallback fails. A matching file that the browser cannot reopen stays untested.
@@ -94,6 +94,10 @@
     <aside><strong>More image tests</strong>
       <a href="https://browserimages.com/browsertest/">BrowserImages</a>
       <a href="https://jpegxl.info/resources/jpeg-xl-test-page.html">JPEG XL test page</a>
+      <a href="https://w3c.github.io/png/Implementation_Report_3e/">W3C PNG test results</a>
+      <a href="https://wpt.live/jpegxl/">JPEG XL web tests</a>
+      <a href="https://github.com/imazen/codec-corpus">Animation and codec samples</a>
+      <a href="https://www.w3.org/Graphics/SVG/Test/20110816/">W3C SVG rendering tests</a>
       <a href="https://www.libpng.org/pub/png/pngsuite.html">PNG Suite</a>
       <a href="https://developer.mozilla.org/en-US/docs/Web/Media/Guides/Formats/Image_types">MDN image format guide</a>
     </aside>

@@ -213,7 +213,7 @@ async function runEncoderTrials() {
 }
 
 for (const f of formats) {
-  if (f.id==='cur') continue;
+  if (f.canvas===false) continue;
   const option = element('option','',f.name);
   option.value = f.id;
   byId('trial-format').appendChild(option);

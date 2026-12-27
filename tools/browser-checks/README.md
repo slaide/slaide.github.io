@@ -178,3 +178,16 @@ Original flat vector-style clip art of one common kingfisher perched on a slende
 ```
 
 </details>
+
+## Decoder variants
+
+The additional EXIF, animation, SVG, colour priority and KTX 2 charts come from
+the engine's own `tests/gen_browser_probes.py`. They use the same eight source
+colours as the rest of the table. The animation checks are visual. The internal
+suite samples whole frames at known times and checks them against independently
+calculated pixel grids. KTX 2 is a decode-only texture check.
+
+Progressive JPEG appears twice. One check reads the finished image. The other
+feeds just the first scan to ImageDecoder and gives it 500 ms to return an
+incomplete frame. No early frame is inconclusive, since scheduling and access
+to the streaming API vary. The preview check requires a fetchable page.

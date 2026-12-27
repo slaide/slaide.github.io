@@ -7,7 +7,7 @@ test('each export signature recognises its own format and rejects the other 28 c
   const script = name => readFileSync(new URL('../'+name+'.js', import.meta.url),'utf8');
   const {formats,hasImageSignature} = runInNewContext(script('formats') + '\n' + script('signatures') +
     '\n({formats,hasImageSignature})');
-  const files = formats.filter(f=>f.id !== 'cur').map(({id,ext}) => ({
+  const files = formats.filter(f=>f.canvas !== false).map(({id,ext}) => ({
     id, bytes:readFileSync(new URL('../images/chart.'+ext, import.meta.url)).toString('latin1')
   }));
   assert.equal(files.length,29);

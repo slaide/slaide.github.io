@@ -237,7 +237,7 @@ function inspect() {
     } finally {
       HTMLCanvasElement.prototype.toDataURL = serialize;
     }
-    const variants = Object.fromEntries(['qoi','exr','pfm','psd','pcx','dds'].map(id => [id, saved.images[id]]));
+    const variants = Object.fromEntries(['qoi','exr','pfm','psd','pcx','dds','ktx2','jpeg','png','gif','webp','heic','svg'].map(id => [id, saved.images[id]]));
     const review = saved.images.gif.find(check => check.group === 'animation');
     const api = saved.apis.WebGPU;
     const apiRows = [...get('api-list').querySelectorAll('.api')].map(line => ({
@@ -884,4 +884,27 @@ test('the gain probe checks controls, step order and the full or partial linear 
   assert.match(c.size.note,/Expected 384/);
   assert.match(c.equal.note,/match/i);
   assert.match(c.blocked.note,/read|blocked/i);
+});
+
+test('the report separates orientation, colour, partial scans, frame composition and texture decoding', () => {
+  const {variants:v,rows} = results();
+  const find = (id,name) => v[id].find(c => c.file === name);
+  for (let i=1; i<=8; i++) assert.equal(find('jpeg','orientation-'+i+'.jpg').state,'pass','orientation '+i);
+  const scans = v.jpeg.filter(c => c.file === 'progressive.jpg');
+  assert.equal(scans.length,2);
+  assert.equal(scans.find(c => c.label === 'Progressive').state,'pass');
+  assert.ok(['pass','unknown','fail'].includes(scans.find(c => c.label === 'Progressive preview').state));
+  assert.equal(find('png','p3-priority.png').reference,'srgb');
+  assert.equal(find('png','poster.png').state,'visual');
+  for (const id of ['gif','png','webp']) {
+    const patch = find(id,'restore.'+id);
+    assert.equal(patch.state,'visual');
+    assert.match(patch.purpose,/corner/i);
+  }
+  assert.equal(find('heic','swap.heics').group,'animation');
+  for (const name of ['bands','reuse','halves','mask','evenodd','offset','pattern','viewbox'])
+    assert.equal(find('svg',name+'.svg').state,'pass',name);
+  assert.equal(rows.ktx2.encode,'none');
+  for (const name of ['chart','oriented','uastc','zstd'])
+    assert.ok(find('ktx2',name+'.ktx2').state !== 'pending');
 });

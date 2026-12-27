@@ -187,7 +187,7 @@ function loadSample(check, decode, source) {
         record(check, decode ? 'unknown' : state, decode ? 'No decoded image to sample.' : note);
       } else if (hdr || check.group === 'animation') {
         record(check, 'visual', hdr ? 'Compare the last three steps on each side. Leave this ungraded if your display limits the result.' :
-          'The top and bottom rows should swap every half second.');
+          check.purpose || 'The top and bottom rows should swap every half second.');
       } else {
         inspectPixels(image, check);
       }
@@ -268,6 +268,58 @@ function encode(format, check) {
   }
 }
 
+// The ordinary image test above can pass without ever showing a partial scan.
+// Split our fixed JPEG at the second start-of-scan marker, after the DC scan.
+async function progressivePreview(check) {
+  if (typeof ImageDecoder !== 'function' || typeof ReadableStream !== 'function')
+    return record(check,'unknown','Streaming ImageDecoder is unavailable.');
+  let decoder, tail, deadline, expired = false;
+  async function probe() {
+    const bytes = new Uint8Array(await (await fetch('images/' + check.file)).arrayBuffer());
+    if (expired) return;
+    let scans = 0, split = 0;
+    for (let i=0; i+1<bytes.length; i++) {
+      if (bytes[i]===255 && bytes[i+1]===218 && ++scans===2) { split=i; break; }
+    }
+    if (!split) throw Error('Missing second scan');
+    let sent = false;
+    const data = new ReadableStream({start(controller) {
+      controller.enqueue(bytes.slice(0,split));
+      tail = setTimeout(() => {
+        sent = true;
+        controller.enqueue(bytes.slice(split));
+        controller.close();
+      },500);
+    }, cancel() { clearTimeout(tail); }});
+    decoder = new ImageDecoder({type:'image/jpeg', data});
+    const result = await decoder.decode({frameIndex:0,completeFramesOnly:false});
+    try {
+      if (expired) return;
+      if (result.image.displayWidth !== 64 || result.image.displayHeight !== 32)
+        record(check,'fail','Unexpected preview dimensions.');
+      else if (!sent && result.complete === false)
+        record(check,'pass','Received an incomplete 64 × 32 frame before sending the rest.');
+      else if (!sent) record(check,'fail','The first scan was marked complete.');
+      else record(check,'unknown','No partial frame observed during the 500 ms pause.');
+    } finally { result.image.close(); }
+  }
+  try {
+    await Promise.race([probe(), new Promise(resolve => {
+      deadline = setTimeout(() => {
+        expired = true;
+        record(check,'unknown','Preview timed out.');
+        resolve();
+      },5000);
+    })]);
+  } catch (error) {
+    record(check,'unknown','Preview unavailable. ' + error.message);
+  } finally {
+    clearTimeout(deadline);
+    clearTimeout(tail);
+    if (decoder) decoder.close();
+  }
+}
+
 function enqueue(f) {
   reports[f.id] = [];
   const file = 'chart.' + f.ext;
@@ -282,6 +334,18 @@ function enqueue(f) {
   }
   if (f.alpha) extra('alpha','alpha.' + f.ext,'Transparency', f.alpha === true ? 'alpha' : f.alpha, 3);
   if (f.animation) extra('animation',f.animation, f.id === 'png' ? 'APNG playback' : 'Animation playback','chart');
+  if (['gif','png','webp'].includes(f.id)) {
+    const method = f.id === 'webp' ? 'Replace the top row' : 'Restore the previous frame';
+    extra('animation','restore.' + f.ext,method,'chart',0,
+      'Start with eight colours. A white tile should appear in the upper left corner, then the upper right, then disappear. Only one corner should be white at a time.');
+  }
+  if (f.id === 'png') extra('animation','poster.png','APNG with a separate poster','chart',0,
+    'The static poster is black. The only playback frame should show the eight colours and stay still.');
+  if (f.id === 'jpeg') {
+    const partial = sample(f,'variants','progressive.jpg','Progressive preview','chart');
+    partial.purpose = 'Ask ImageDecoder for an unfinished frame while holding back the remaining scans for 500 ms. This measures the streaming API separately from the finished image.';
+    imageJobs.push(() => progressivePreview(partial));
+  }
   if (f.icc) extra('icc','profile.' + f.ext,'Display P3 to sRGB','srgb', f.id === 'heic' ? 8 : 4);
   for (const [name, label] of f.hdr || []) {
     extra('hdr',name, label,'ladder');
@@ -292,7 +356,7 @@ function enqueue(f) {
   for (const [name,label,purpose,reference='chart',tolerance=f.tolerance || 0] of f.variants || []) {
     extra('variants',name,label,reference,tolerance,purpose);
   }
-  if (f.id !== 'cur') {
+  if (f.canvas !== false) {
     const mime = exportMime(f);
     const tolerance = f.id === 'webp' ? 6 : f.tolerance || 0;
     const check = sample(f,'encode',null,'Canvas export · ' + mime,f.reference || 'chart',tolerance);

@@ -147,3 +147,30 @@ test('QOI run sample crosses row boundaries with full 62-pixel runs', () => {
   assert.equal(qoi.toString('ascii',0,4),'qoif');
   assert.ok(qoi.includes(Buffer.from([0xfd,0xfd,0xfd])));
 });
+
+test('the HEIC image sequence declares its sequence type and two timed sync frames', () => {
+  const b = file('swap.heics');
+  assert.equal(b.toString('ascii',4,12),'ftyphevx');
+  const compatible = b.toString('ascii',16,b.readUInt32BE());
+  assert.match(compatible,/hevx/);
+  assert.match(compatible,/msf1/);
+  const stts = b.indexOf('stts');
+  assert.ok(stts > 0);
+  assert.equal(b.readUInt32BE(stts+12),2);
+  assert.equal(b.readUInt32BE(stts+16),500);
+  assert.equal(b.indexOf('stss'),-1);
+});
+
+test('the orientation set contains all EXIF values and both stored sizes', () => {
+  for (let i=1;i<=8;i++) {
+    const b = file('orientation-'+i+'.jpg');
+    assert.equal(b.readUInt16BE(),0xffd8);
+    assert.equal(b.toString('ascii',6,10),'Exif');
+    assert.equal(b.readUInt16LE(22),274);
+    assert.equal(b.readUInt16LE(30),i);
+    const frame = b.indexOf(Buffer.from([255,192]));
+    assert.ok(frame > 0);
+    assert.equal(b.readUInt16BE(frame+5), i<5 ? 32 : 64);
+    assert.equal(b.readUInt16BE(frame+7), i<5 ? 64 : 32);
+  }
+});
