@@ -9,8 +9,12 @@ save them. The links under each section open other sites.
 
 ## Compare canvas encoders
 
-Select the photo or illustration, an output format and a canvas API.
-**Compare exports** encodes the PNG at four requested quality values.
+Select the photo, illustration or a generated chart, an output format and a canvas API.
+**Compare exports** encodes the source at four requested quality values.
+The 129 × 65 chart checks opacity near zero, half and full coverage.
+Its last four rows form a grayscale ramp to reveal lost shades.
+The 255 × 1 row, 1 × 129 column and 1 × 1 translucent pixel stress tiny
+dimensions and packing. Generated samples include quality 0.
 A successful result has the requested MIME type, matching signature and
 correct dimensions. Download its preview to inspect the file. The report
 keeps measurements from each run and omits the files.
@@ -20,6 +24,12 @@ black. Alpha is measured separately. Both are mean absolute errors on a
 0–255 scale. Exact results describe this sample after canvas readback.
 Other images or browsers can give different results. A WebP switch from
 VP8 to VP8L is identified from the bitstream.
+
+The report also records peak RGB and alpha errors and counts each changed
+pixel once. Export timing ends when a URL or Blob arrives. Readback runs
+from opening that result through drawing and reading the pixels. Each
+number is a single local measurement in milliseconds. Caching, precision
+and browser scheduling can affect it.
 
 ## What the results mean
 

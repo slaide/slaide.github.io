@@ -181,6 +181,40 @@ function inspect() {
     }
     get('save').click();
     const saved = await (await fetch(download)).json();
+    const edges = {};
+    if (get('trial-input')) {
+      for (const [pattern,method] of [['alpha','toDataURL'],['row','toBlob'],['column','convertToBlob'],['pixel','toDataURL']]) {
+        get('trial-input').value = pattern;
+        get('trial-input').dispatchEvent(new Event('change'));
+        const cleared = !get('trial-grid').children.length;
+        get('trial-format').value = 'png';
+        get('trial-api').value = method;
+        await runEncoderTrials();
+        edges[pattern] = {
+          cleared, text:get('trial-grid').textContent,
+          links:[...get('trial-grid').querySelectorAll('a')].map(a=>a.download),
+          overflow:get('trial-grid').scrollWidth-get('trial-grid').clientWidth
+        };
+      }
+      const canvas = document.createElement('canvas');
+      canvas.width = 129;
+      canvas.height = 65;
+      const ctx = canvas.getContext('2d',{willReadFrequently:true});
+      paintTrialChart(ctx,129,65);
+      const sample = (x,y) => Array.from(ctx.getImageData(x,y,1,1).data);
+      edges.opacity = Array.from({length:8},(_,k)=>sample(100,Math.ceil(k*65/8))[3]);
+      edges.ramp = [0,32,64,96,128].map(x=>sample(x,64));
+      paintTrialChart(ctx,1,1);
+      edges.pixelValue = sample(0,0);
+      get('save').click();
+      edges.saved = (await (await fetch(download)).json()).encoderTrials.slice(4);
+      // One changed colour, one lost alpha and invisible RGB under zero opacity.
+      edges.errors = {};
+      measureTrial([50,100,150,255, 0,0,0,1, 200,200,200,0],
+        [50,100,153,255, 0,0,0,0, 7,7,7,0],edges.errors);
+      get('trial-input').value = 'picture';
+      get('trial-input').dispatchEvent(new Event('change'));
+    }
     const exports = {};
     for (const [id,checks] of Object.entries(saved.images))
       exports[id] = checks.find(c => c.group === 'encode');
@@ -321,7 +355,7 @@ function inspect() {
       get('scan-pads').click();
       padTest.empty = get('pad-status').innerText;
     }
-    const result = {trials,trialReport:saved.encoderTrials,variants,exports,exportFailures,probeCases,probes,gainReview,gainStrip, padTest, gamepads:saved.gamepads, expanded, language, tileGap, apiRows, apis:saved.apis, deviceCalls:window.deviceCalls, help, hdrGuide, clipped, simulated, hdrChoices, display, comparison, rows, matches, details, verdict, tableOverflow, wrong, review, api, pairs, text: document.body.innerText,
+    const result = {edges,trials,trialReport:saved.encoderTrials,variants,exports,exportFailures,probeCases,probes,gainReview,gainStrip, padTest, gamepads:saved.gamepads, expanded, language, tileGap, apiRows, apis:saved.apis, deviceCalls:window.deviceCalls, help, hdrGuide, clipped, simulated, hdrChoices, display, comparison, rows, matches, details, verdict, tableOverflow, wrong, review, api, pairs, text: document.body.innerText,
       reference: get('reference').getAttribute('src'), sample: get('sample').getAttribute('src'),
       links: [...document.links].map(a => a.getAttribute('href'))};
     await send(result);
@@ -415,6 +449,58 @@ test('canvas exports verify type, signature, dimensions and eight pixels without
   assert.ok(pairs.some(([actual,reference]) => actual.startsWith('data:image/png;') && reference.endsWith('chart.png')));
   assert.equal(exports.gif.export.type,'image/png');
   assert.equal(exports.gif.state,'fail');
+});
+
+test('timings cover the export call and loading through pixel readback', () => {
+  for (const t of results().trialReport.filter(t=>t.format!=='gif')) {
+    for (const r of t.outputs) {
+      assert.ok(Number.isFinite(r.exportMs) && r.exportMs>=0);
+      assert.ok(Number.isFinite(r.readbackMs) && r.readbackMs>=0);
+      assert.ok(Number.isInteger(r.changedPixels));
+    }
+  }
+});
+
+test('encoder charts cover odd extents, one-dimensional canvases and zero quality', () => {
+  const {edges} = results();
+  assert.ok(edges.saved,'Missing generated inputs');
+  assert.equal(edges.saved.length,4);
+  assert.doesNotMatch(JSON.stringify(edges.saved),/data:|blob:|base64,/);
+  const sizes = {alpha:[129,65],row:[255,1],column:[1,129],pixel:[1,1]};
+  for (const {motif,outputs} of edges.saved) {
+    const sample = edges[motif];
+    assert.ok(sample.cleared);
+    assert.ok(sample.overflow<=1);
+    assert.match(sample.text,/Export .*ms/);
+    assert.match(sample.text,/Readback .*ms/);
+    assert.equal(sample.links.length,4);
+    assert.ok(sample.links.every(name=>name.startsWith(motif+'-q')));
+    assert.deepEqual(outputs.map(r=>r.quality),[0,.5,.9,1]);
+    for (const row of outputs) {
+      assert.ok(!row.error && row.signature && row.type==='image/png',JSON.stringify(row));
+      assert.deepEqual([row.width,row.height],sizes[motif]);
+      assert.equal(row.changedPixels,0);
+      assert.equal(row.maxAlphaError,0);
+      assert.equal(row.maxRgbError,0);
+    }
+  }
+});
+
+test('the odd chart keeps near-transparent steps and an opaque grayscale ramp', () => {
+  const {edges} = results();
+  assert.deepEqual(edges.opacity,[0,1,63,127,128,192,254,255]);
+  assert.deepEqual(edges.ramp,[0,64,128,191,255].map(v=>[v,v,v,255]));
+  assert.deepEqual(edges.pixelValue,[255,0,255,128]);
+});
+
+test('pixel counts combine colour and alpha errors and ignore hidden RGB', () => {
+  const {errors} = results().edges;
+  assert.ok(errors);
+  assert.equal(errors.changedPixels,2);
+  assert.equal(errors.maxRgbError,3);
+  assert.equal(errors.maxAlphaError,1);
+  assert.equal(errors.rgbError,1/3);
+  assert.equal(errors.alphaError,1/3);
 });
 
 test('the encoder comparison measures four qualities using three canvas APIs and saves evidence only', () => {

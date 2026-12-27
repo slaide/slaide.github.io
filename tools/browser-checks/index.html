@@ -128,9 +128,18 @@
     <p class="fine">Both images use the same 512 × 512 source. JPEG uses a white background. File sizes apply to these encoder settings only.</p>
     <div id="encoders">
       <h3>Try your browser’s encoder</h3>
-      <p>Export the selected kingfisher at four quality settings. Each file is reopened and compared with
-        the PNG above. Select a preview to download the actual file.</p>
+      <p>Try four quality settings on the selected kingfisher or a generated test pattern.
+        Each file is reopened and checked against the source canvas. Select a preview to download it.</p>
       <div class="filters choices">
+        <label>Input
+          <select id="trial-input">
+            <option value="picture">Selected picture</option>
+            <option value="alpha">Alpha steps · 129 × 65</option>
+            <option value="row">One row · 255 × 1</option>
+            <option value="column">One column · 1 × 129</option>
+            <option value="pixel">One pixel · 1 × 1</option>
+          </select>
+        </label>
         <label>Export as <select id="trial-format"></select></label>
         <label>Canvas API
           <select id="trial-api">
@@ -143,9 +152,21 @@
       </div>
       <p id="trial-status" role="status">Runs locally on demand. Results are included in Save results.</p>
       <div id="trial-grid"></div>
-      <p class="fine">RGB and alpha show mean absolute error per channel on a 0–255 scale. RGB is compared
-        over black. Zero means the pixels matched this canvas. A browser may ignore quality or switch codecs.
-        Identical files are compared byte for byte. Icons use a 256 × 256 source.</p>
+      <p class="fine">RGB and alpha show mean absolute error on a 0–255 scale. A pixel counts as changed
+        if its alpha or its color over black differs. Identical files match byte for byte.</p>
+      <details>
+        <summary>What the patterns and timings test</summary>
+        <p>Alpha steps include 0, 1, 63, 127, 128, 192, 254 and 255. The gray ramp at the bottom
+          reveals lost shades at lower quality. Odd sizes stress row padding and
+          partial blocks. The single pixel is magenta at alpha 128. Pattern previews fill the square
+          so even one row is visible. Downloads keep their original dimensions.</p>
+        <p>The patterns start at quality 0. The picture starts at 0.1 and uses 256 × 256 for icons.
+          Some encoders ignore quality or switch codecs. Save results includes the largest errors and
+          timings for each file.</p>
+        <p>Export measures the canvas call through URL or Blob delivery. Readback measures opening
+          the file, drawing it and reading the pixels. Browser caching, scheduling and clock precision
+          affect these single measurements. A fast operation may show 0 ms.</p>
+      </details>
     </div>
     <aside><strong>More comparisons</strong>
       <a href="https://squoosh.app/">Squoosh</a>
