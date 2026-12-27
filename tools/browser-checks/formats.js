@@ -78,6 +78,7 @@ const formats = [
   {id:'svg', name:'SVG', ext:'svg',
     about:"Each tile is a vector rectangle. These checks test SVG as an image, including fill opacity and timed colour changes. They do not execute scripts inside the SVG.",
     resources:[['SVG 2','https://www.w3.org/TR/SVG2/'],
+      ['Filter regions','https://www.w3.org/TR/filter-effects-1/#FilterPrimitiveSubRegion'],
       ['SVG animation','https://www.w3.org/TR/SVG11/animate.html']],
     mime:'image/svg+xml', alpha:true, animation:'swap.svg',
     variants:[
@@ -87,6 +88,7 @@ const formats = [
       ['mask.svg','Luminance mask','The black mask tile should clear the lower left.','cutout'],
       ['evenodd.svg','Even-odd fill','Two identical contours cancel each other to reveal the chart.'],
       ['offset.svg','Offscreen filter input','The offset moves eight pixels back into view at the left edge.'],
+      ['offset-chain.svg','Offscreen filter chain','Move all the tiles out of view, exchange red and blue, then bring them back. The result should match all eight original colours.'],
       ['pattern.svg','Pattern fill','Fill the rectangle with one complete pattern tile.'],
       ['viewbox.svg','Nested viewBox','Keep the grid aligned when the nested viewport has a shifted origin.']]},
   {id:'jxl', name:'JPEG XL', ext:'jxl',
@@ -111,8 +113,13 @@ const formats = [
   {id:'jp2', name:'JPEG 2000', ext:'jp2',
     about:"The JPEG 2000 chart uses a JP2 container. Check the colours first, then see whether the decoder also reads the opacity channel and the embedded profile.",
     resources:[['JPEG 2000 family','https://jpeg.org/jpeg2000/'],
+      ['JPEG 2000 Part 1','https://www.itu.int/rec/T-REC-T.800/en'],
       ['OpenJPEG','https://www.openjpeg.org/']],
-    alpha:true, icc:true},
+    alpha:true, icc:true,
+    variants:[
+      ['direct.jp2','Separate RGB channels','Read independent red, green and blue components without wavelet decomposition. All eight tile colours should match exactly.'],
+      ['wavelet.jp2','Five wavelet levels','Reverse five levels of the lossless 5/3 wavelet and the reversible colour transform. The colours should match the separate RGB version.']]},
+
   {id:'jxr', name:'JPEG XR', ext:'jxr',
     about:"The JPEG XR sample stores the chart losslessly. All eight tile centres should match exactly. This file tests ordinary RGB, leaving floating-point and HDR modes untested.",
     resources:[['JPEG XR overview','https://jpeg.org/jpegxr/']],
@@ -249,8 +256,8 @@ const formats = [
         'Read three raw planes per scanline. Bright channel values are plain samples even when they resemble run markers.'],
       ['indexed.pcx','256-colour palette',
         'Expand the index runs and find the RGB palette after the last scanline.']]},
-  {id:'ktx2', name:'KTX 2', ext:'ktx2', canvas:false,
-    about:"The main texture stores sRGB RGBA bytes. These checks ask whether an image element can decode the file directly. A 3D application can also supply its own texture loader.",
+  {id:'ktx2', name:'KTX 2', ext:'ktx2', alpha:true,
+    about:"The main texture stores sRGB RGBA bytes. The alpha chart stores seven mip levels with zlib compression. Check that the browser reads the largest level, keeps the opacity steps and can export a texture directly from canvas.",
     resources:[['KTX 2 specification','https://registry.khronos.org/KTX/specs/2.0/ktxspec.v2.html'],
       ['UASTC block layout','https://registry.khronos.org/DataFormat/specs/1.4/dataformat.1.4.html']],
     variants:[

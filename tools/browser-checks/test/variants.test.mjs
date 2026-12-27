@@ -174,3 +174,39 @@ test('the orientation set contains all EXIF values and both stored sizes', () =>
     assert.equal(b.readUInt16BE(frame+7), i<5 ? 64 : 32);
   }
 });
+
+test('JP2 stores separate RGB and transformed wavelet variants losslessly', () => {
+  for (const [name,levels,transform] of [['direct',0,0],['wavelet',5,1]]) {
+    const b = file(name+'.jp2');
+    assert.equal(b.toString('ascii',4,8),'jP  ');
+    const cod = b.indexOf(Buffer.from([0xff,0x52]));
+    assert.ok(cod > 0);
+    assert.equal(b[cod+8],transform);
+    assert.equal(b[cod+9],levels);
+    assert.equal(b[cod+13],1);
+    assert.equal(b.readUInt16BE(b.length-2),0xffd9);
+  }
+});
+
+test('KTX 2 alpha chart has seven independently compressed mip levels', () => {
+  const b = file('alpha.ktx2');
+  assert.equal(b.readUInt32LE(12),43);
+  assert.equal(b.readUInt32LE(40),7);
+  assert.equal(b.readUInt32LE(44),3);
+  let end = b.length;
+  for (let i=0;i<7;i++) {
+    const p = 80+24*i;
+    const start = Number(b.readBigUInt64LE(p));
+    assert.equal(Number(b.readBigUInt64LE(p+8)),end-start);
+    const raw = inflateSync(b.subarray(start,end));
+    assert.equal(raw.length,Number(b.readBigUInt64LE(p+16)));
+    assert.equal(raw.length,4*(64>>i)*Math.max(1,32>>i));
+    if (i===0) {
+      for (let x=0;x<64;x++) {
+        assert.equal(raw[4*x+3],255);
+        assert.equal(raw[4*(64*31+x)+3],64*(x>>4));
+      }
+    }
+    end = start;
+  }
+});

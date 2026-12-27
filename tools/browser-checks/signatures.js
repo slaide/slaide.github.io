@@ -43,6 +43,7 @@ function hasImageSignature(id, bytes) {
     case 'psd': return starts('8BPS\0\x01');
     case 'pcx': return bytes.length >= 128 && u8(0)===10 && [0,2,3,4,5].includes(u8(1)) &&
       u8(2)<=1 && [1,2,4,8].includes(u8(3)) && u8(65)>0 && le16(66)>0;
+    case 'ktx2': return starts('\xabKTX 20\xbb\r\n\x1a\n');
     case 'dds': return starts('DDS \x7c\0\0\0');
     default: return false;
   }

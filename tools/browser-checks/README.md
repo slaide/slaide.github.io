@@ -62,7 +62,7 @@ and browser scheduling can affect it.
   highlights as headroom increases.
   Tone mapping can change the spacing or merge steps. A visual match cannot
   measure peak luminance. See [CSS Color HDR](https://www.w3.org/TR/css-color-hdr/).
-* Canvas export draws a fresh 64 × 32 chart for each of 29 MIME types.
+* Canvas export draws a fresh 64 × 32 chart for each of 30 MIME types.
   A [PNG fallback](https://developer.mozilla.org/en-US/docs/Web/API/HTMLCanvasElement/toDataURL)
   fails other formats. The checker inspects the file header, opens the
   exported data URL and compares the dimensions and all eight tile centres.
@@ -181,11 +181,15 @@ Original flat vector-style clip art of one common kingfisher perched on a slende
 
 ## Decoder variants
 
-The additional EXIF, animation, SVG, colour priority and KTX 2 charts come from
+The additional EXIF, animation, SVG, colour priority, JPEG 2000 and KTX 2 charts come from
 the engine's own `tests/gen_browser_probes.py`. They use the same eight source
 colours as the rest of the table. The animation checks are visual. The internal
 suite samples whole frames at known times and checks them against independently
-calculated pixel grids. KTX 2 is a decode-only texture check.
+calculated pixel grids. The SVG filter chain moves every tile offscreen and
+swaps red and blue before bringing the result back. The JP2 pair compares
+separate RGB channels with a reversible transform and five wavelet levels.
+The KTX 2 alpha sample stores seven mip levels. The export check requests
+`image/ktx2` and verifies the signature and the decoded tiles.
 
 Progressive JPEG appears twice. One check reads the finished image. The other
 feeds just the first scan to ImageDecoder and gives it 500 ms to return an
