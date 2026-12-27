@@ -362,7 +362,7 @@ function inspect() {
     } finally {
       HTMLCanvasElement.prototype.toDataURL = serialize;
     }
-    const variants = Object.fromEntries(['qoi','exr','pfm','psd','pcx','dds','ktx2','jpeg','png','gif','webp','heic','svg','jp2'].map(id => [id, saved.images[id]]));
+    const variants = Object.fromEntries(['qoi','exr','pfm','psd','pcx','dds','ktx2','jpeg','png','gif','webp','heic','svg','jp2','jxr'].map(id => [id, saved.images[id]]));
     const review = saved.images.gif.find(check => check.group === 'animation');
     const api = saved.apis.WebGPU;
     const apiRows = [...get('api-list').querySelectorAll('.api')].map(line => ({
@@ -541,7 +541,7 @@ test('the format table checks real pixels, alpha, colour and canvas encoders', (
 test('additional image checks run independently and reach the saved report', () => {
   const {variants,rows} = results();
   const expected = {
-    qoi:['runs'], jp2:['direct','wavelet'], exr:['float','rle','zips','zip'], pfm:['little','gray','scale'],
+    qoi:['runs'], jp2:['direct','wavelet'], jxr:['lossy'], exr:['float','rle','zips','zip'], pfm:['little','gray','scale'],
     psd:['raw','rgb16','gray','cmyk','zip','predict'], pcx:['mono','planar','raw','indexed'],
     dds:['rgba','cutout','bc2','bc3','bc4','bc5','dx10','mips']
   };
@@ -707,6 +707,7 @@ test('the reference files retain P3, PQ, HLG and cursor metadata', () => {
   const start = diamond.indexOf(0, p+4) + 2;
   assert.deepEqual(inflateSync(diamond.subarray(start, p+4+diamond.readUInt32BE(p-4))), icc);
   assert.ok(file('profile.jp2').includes(icc));
+  assert.ok(file('profile.jxr').includes(icc));
   assert.equal(file('chart.cur').readUInt16LE(2), 2);
   for (const [name, transfer] of [['pq.png',16], ['hlg.png',18]]) {
     const data = file(name);
@@ -1192,6 +1193,9 @@ test('the report separates orientation, colour, partial scans, frame composition
     assert.equal(find('svg',name+'.svg').state,'pass',name);
   assert.equal(rows.ktx2.encode,'fail','a PNG fallback is not a KTX 2 texture');
   assert.equal(find('ktx2','alpha.ktx2').reference,'alpha');
+  assert.equal(find('jxr','alpha.jxr').reference,'alpha');
+  assert.equal(find('jxr','profile.jxr').reference,'srgb');
+  assert.equal(find('jxr','lossy.jxr').tolerance,2);
   for (const name of ['chart','oriented','uastc','zstd'])
     assert.ok(find('ktx2',name+'.ktx2').state !== 'pending');
 });

@@ -121,9 +121,12 @@ const formats = [
       ['wavelet.jp2','Five wavelet levels','Reverse five levels of the lossless 5/3 wavelet and the reversible colour transform. The colours should match the separate RGB version.']]},
 
   {id:'jxr', name:'JPEG XR', ext:'jxr',
-    about:"The JPEG XR sample stores the chart losslessly. All eight tile centres should match exactly. This file tests ordinary RGB, leaving floating-point and HDR modes untested.",
-    resources:[['JPEG XR overview','https://jpeg.org/jpegxr/']],
-    mime:'image/vnd.ms-photo'},
+    about:"The lossless RGB chart should match all eight colours exactly. Separate files test interleaved alpha, a Display P3 profile and lossy compression. Canvas export requests image/vnd.ms-photo at full quality.",
+    resources:[['JPEG XR overview','https://jpeg.org/jpegxr/'],
+      ['JPEG XR coding specification','https://www.itu.int/rec/T-REC-T.832-201906-I/en']],
+    mime:'image/vnd.ms-photo', alpha:true, icc:true,
+    variants:[
+      ['lossy.jxr','Lossy spatial coding','Decode the colour tiles in a single spatial pass at quality 75. Each channel should be within two steps of the lossless reference.','chart',2]]},
   {id:'bmp', name:'BMP', ext:'bmp',
     about:"The main Windows bitmap has a V5 header. The two variants exercise an older header and an indexed bitmap with compressed runs of identical pixels.",
     resources:[['Bitmap storage','https://learn.microsoft.com/en-us/windows/win32/gdi/bitmap-storage'],

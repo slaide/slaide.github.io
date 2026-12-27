@@ -210,3 +210,27 @@ test('KTX 2 alpha chart has seven independently compressed mip levels', () => {
     end = start;
   }
 });
+
+test('JPEG XR uses a spatial tile with interleaved alpha or a nonzero quantizer', () => {
+  for (const name of ['alpha','profile','lossy']) {
+    const b = file(name+'.jxr');
+    assert.equal(b.readUInt32LE(0),0x01bc4949);
+    const dir = b.readUInt32LE(4), tags = new Map();
+    for (let i=0; i<b.readUInt16LE(dir); i++) {
+      const entry = dir+2+12*i;
+      tags.set(b.readUInt16LE(entry),b.readUInt32LE(entry+8));
+    }
+    const start = tags.get(0xbcc0), end = start+tags.get(0xbcc1);
+    assert.ok(end <= b.length);
+    assert.equal(b.toString('ascii',start,start+7),'WMPHOTO');
+    assert.equal(b[start+9] & 0xc3,0);
+    assert.equal(b[start+10] & 1,Number(name==='alpha'));
+    assert.equal(b[start+11],0x71);
+    assert.equal(b.readUInt16BE(start+12)+1,64);
+    assert.equal(b.readUInt16BE(start+14)+1,32);
+    assert.equal(b[start+16],0x60);
+    assert.equal(b.readUInt16BE(start+18) >> 13,4);
+    assert.equal(((b.readUInt16BE(start+18) >> 5) & 255) > 0,name==='lossy');
+    assert.equal(tags.has(0x8773),name==='profile');
+  }
+});

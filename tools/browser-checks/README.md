@@ -222,13 +222,17 @@ errors describe these specific files and settings.
 
 ## Decoder variants
 
-The additional EXIF, animation, SVG, colour priority, JPEG 2000 and KTX 2 charts come from
+The additional EXIF, animation, SVG, colour priority, JPEG 2000, JPEG XR and KTX 2 charts come from
 the engine's own `tests/gen_browser_probes.py`. They use the same eight source
 colours as the rest of the table. The animation checks are visual. The internal
 suite samples whole frames at known times and checks them against independently
 calculated pixel grids. The SVG filter chain moves every tile offscreen and
 swaps red and blue before bringing the result back. The JP2 pair compares
 separate RGB channels with a reversible transform and five wavelet levels.
+JPEG XR adds straight alpha, a Display P3 profile and a spatially coded
+sample exported at quality 75. The main chart remains the independent
+lossless reference. The canvas check requests `image/vnd.ms-photo` at
+quality 1 and compares every tile exactly.
 The KTX 2 alpha sample stores seven mip levels. The export check requests
 `image/ktx2` and verifies the signature and the decoded tiles.
 
