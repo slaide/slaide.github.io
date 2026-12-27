@@ -164,6 +164,12 @@ Escape returns to the whole image. Changing the encoding preserves the
 crop, including on the four picture export previews. The links above the
 images open the original files. All measurements use the whole image.
 
+The illustration also offers SVG and Palette PNG. The reference PNG stores
+8 bits per RGBA channel. The palette version uses an 8-bit index into 249
+entries, including partially transparent colours. Reducing the colours
+without dithering changes some antialiased edges. Use **Difference ×8**
+to see where the two PNGs differ.
+
 **Difference ×8** replaces the right raster with the absolute difference
 from the PNG. The checker draws both over white to match the JPEG background.
 Each RGB channel is amplified eightfold and clipped at 255 for display.

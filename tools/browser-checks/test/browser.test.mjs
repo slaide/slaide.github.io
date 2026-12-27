@@ -101,7 +101,8 @@ function inspect() {
     get('filter').value = 'jpeg';
     get('filter').dispatchEvent(new Event('input'));
     const matches = [...document.querySelectorAll('tr[data-format]')].filter(row => row.offsetHeight).map(row => row.dataset.format);
-    const viewer = {photoTypes:[...get('encoding').options].filter(o=>!o.disabled).map(o=>o.value)};
+    const encodings = () => [...get('encoding').options].map(o=>o.value);
+    const viewer = {photoTypes:encodings()};
     if (typeof pictures!=='undefined') viewer.pictures = pictures;
     const readPixels = (id,side) => {
       const canvas = document.createElement('canvas');
@@ -173,6 +174,26 @@ function inspect() {
       get('zoom').querySelector('[value="1"]').click();
       viewer.fit = [view('reference'),view('sample')];
     }
+    viewer.artTypes = encodings();
+    if (viewer.artTypes.includes('palette')) {
+      get('encoding').value = 'palette';
+      get('encoding').dispatchEvent(new Event('change'));
+      await get('sample').decode();
+      get('show-difference').click();
+      viewer.palette = {src:get('sample').getAttribute('src'),link:get('open-sample').getAttribute('href'),
+        difference:!get('difference').hidden, guide:get('image-guide').textContent};
+      measureTrial(readPixels('reference',512),readPixels('sample',512),viewer.palette);
+      await runDecoderTrials();
+    }
+    get('motif').value = 'photo';
+    get('motif').dispatchEvent(new Event('change'));
+    viewer.backToPhoto = encodings();
+    viewer.photoSample = get('sample').getAttribute('src');
+    get('motif').value = 'art';
+    get('motif').dispatchEvent(new Event('change'));
+    viewer.backToArt = encodings();
+    get('encoding').value = 'webp';
+    get('encoding').dispatchEvent(new Event('change'));
     get('filter').value = '';
     get('filter').dispatchEvent(new Event('input'));
     const table = document.querySelector('.scroll');
@@ -751,6 +772,37 @@ test('the comparison credits the wildlife photograph and identifies the SVG artw
   assert.deepEqual([png.readUInt32BE(16),png.readUInt32BE(20)],[1024,1024]);
 });
 
+test('the photograph picker contains only the available raster files on every visit', () => {
+  const {photoTypes,backToPhoto,photoSample,artTypes,backToArt} = results().viewer;
+  assert.deepEqual(photoTypes,['jpg','webp','avif','jxl']);
+  assert.deepEqual(backToPhoto,photoTypes);
+  assert.equal(photoSample,'examples/photo.jpg');
+  assert.deepEqual(backToArt,artTypes);
+  assert.deepEqual(artTypes.toSorted(),[...photoTypes,'svg','palette'].toSorted());
+});
+
+test('the palette PNG uses indexed colour and preserves translucent illustration edges', () => {
+  const {palette} = results().viewer;
+  assert.equal(palette?.src,'examples/art-palette.png');
+  assert.equal(palette.link,palette.src);
+  assert.ok(palette.difference);
+  assert.match(palette.guide,/palette/i);
+  assert.ok(palette.rgbError < 1 && palette.alphaError < 1, JSON.stringify(palette));
+  const ref = readFileSync(join(root,'examples/art.png'));
+  const png = readFileSync(join(root,palette.src));
+  assert.equal(ref[25],6); // RGBA
+  assert.deepEqual([png[24],png[25]],[8,3]); // 8-bit palette indices
+  const chunks = {};
+  for (let at=8; at<png.length;) {
+    const size = png.readUInt32BE(at);
+    chunks[png.toString('ascii',at+4,at+8)] = png.subarray(at+8,at+8+size);
+    at += size+12;
+  }
+  assert.equal(chunks.PLTE.length/3,249);
+  assert.ok(palette.guide.includes('249'));
+  assert.ok(chunks.tRNS.includes(0) && chunks.tRNS.some(a=>a>0 && a<255));
+});
+
 test('the illustration opens as vector paths beside a matching transparent raster', () => {
   const {viewer} = results();
   assert.equal(viewer.art,'examples/art.svg');
@@ -784,9 +836,9 @@ test('all comparison byte counts match the checked-in encodings', () => {
   const {pictures} = results().viewer;
   for (const name of ['photo','art']) {
     const types = ['png','jpg','avif','webp','jxl'];
-    if (name==='art') types.push('svg');
+    if (name==='art') types.push('svg','palette');
     for (const ext of types) {
-      const file = name+'.'+ext;
+      const file = ext==='palette' ? 'art-palette.png' : name+'.'+ext;
       assert.equal(pictures?.[name].bytes[ext],readFileSync(join(root,'examples',file)).length,file);
     }
   }
@@ -810,16 +862,19 @@ test('the difference view amplifies RGB changes, keeps the original mean and fol
 
 test('decoder trials time in-memory frames and SVG rasterization and save measurements only', () => {
   const {trials,photo,vector,fresh,cleared} = results().viewer;
-  assert.equal(trials?.length,2);
+  assert.equal(trials?.length,3);
   assert.equal(trials[0].method,'ImageDecoder');
   assert.equal(trials[1].method,'createImageBitmap');
+  assert.equal(trials[2].method,'ImageDecoder');
+  assert.deepEqual(trials[2].files.map(f=>f.type),['image/png','image/png']);
   assert.match(photo,/ImageDecoder.*ms/s);
   assert.match(vector,/createImageBitmap.*ms/s);
   assert.equal(fresh,'');
   assert.equal(cleared,'');
-  for (const [trial,motif,ext,side] of [[trials[0],'photo','jpg',1024],[trials[1],'art','svg',512]]) {
+  for (const [trial,motif,file,side] of [[trials[0],'photo','photo.jpg',1024],
+      [trials[1],'art','art.svg',512],[trials[2],'art','art-palette.png',512]]) {
     assert.equal(trial.motif,motif);
-    assert.deepEqual(trial.files.map(f=>f.file),[motif+'.png',motif+'.'+ext]);
+    assert.deepEqual(trial.files.map(f=>f.file),[motif+'.png',file]);
     for (const f of trial.files) {
       assert.equal(f.bytes,readFileSync(join(root,'examples',f.file)).length);
       assert.deepEqual([f.width,f.height],[side,side]);

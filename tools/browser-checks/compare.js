@@ -2,7 +2,7 @@
 // second request just to measure its size. Eye coordinates are fractions of the frame.
 const pictures = {
   photo:{side:1024, eye:[.46,.22], bytes:{png:1223446, jpg:129943, webp:78692, avif:53074, jxl:87608}},
-  art:{side:512, eye:[.594,.193], bytes:{png:70978, jpg:27717, webp:19302, avif:18872, jxl:29002, svg:7158}}
+  art:{side:512, eye:[.594,.193], bytes:{png:70978, svg:7158, palette:21781, jpg:27717, webp:19302, avif:18872, jxl:29002}}
 };
 const panes = ['reference','sample'];
 const steps = byId('zoom').querySelectorAll('button');
@@ -75,12 +75,16 @@ for (const id of panes) {
   };
 }
 
+function comparisonFile(motif, key) {
+  const bytes = pictures[motif].bytes[key];
+  if (key==='palette') return {file:'art-palette.png',type:'image/png',name:'Palette PNG',bytes};
+  const format = formats.find(f=>f.ext===key);
+  return {file:motif+'.'+key,type:exportMime(format),name:format.name,bytes};
+}
+
 function comparisonFiles() {
   const motif = byId('motif').value;
-  return ['png',byId('encoding').value].map(ext => {
-    const format = formats.find(f=>f.ext===ext);
-    return {file:motif+'.'+ext,type:exportMime(format),name:format.name,bytes:pictures[motif].bytes[ext]};
-  });
+  return ['png',byId('encoding').value].map(key=>comparisonFile(motif,key));
 }
 
 function resetDifference() {
@@ -140,6 +144,7 @@ function compareImages() {
   byId('image-guide').textContent = !art ?
     'Both files use the same 1024 × 1024 crop. Look for lost feather detail and colour changes along the bill.' :
     type==='svg' ? 'The PNG has 512 × 512 pixels. Zoom in on the eye to see how SVG redraws the curves at each size.' :
+    type==='palette' ? 'The reference stores RGBA values for each pixel. The palette PNG uses 249 colours including partial transparency. Try Difference ×8 along the feather edges.' :
     'Both files use a 512 × 512 rendering of the SVG. ' + (type==='jpg' ?
       'JPEG uses white in place of transparency.' : 'Check the transparent edges against the grid.');
   const files = comparisonFiles();
@@ -168,9 +173,14 @@ function compareImages() {
 }
 
 function selectPicture() {
-  const art = byId('motif').value==='art';
-  byId('svg-option').hidden = byId('svg-option').disabled = !art;
-  byId('encoding').value = art ? 'svg' : 'jpg';
+  const motif = byId('motif').value;
+  const choices = Object.keys(pictures[motif].bytes).filter(key=>key!=='png');
+  byId('encoding').replaceChildren(...choices.map(key => {
+    const option = element('option','',comparisonFile(motif,key).name);
+    option.value = key;
+    return option;
+  }));
+  byId('encoding').value = motif==='art' ? 'svg' : 'jpg';
   showCrop(1);
   compareImages();
 }
