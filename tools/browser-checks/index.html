@@ -126,6 +126,27 @@
       </figure>
     </div>
     <p class="fine">Both images use the same 512 × 512 source. JPEG uses a white background. File sizes apply to these encoder settings only.</p>
+    <div id="encoders">
+      <h3>Try your browser’s encoder</h3>
+      <p>Export the selected kingfisher at four quality settings. Each file is reopened and compared with
+        the PNG above. Select a preview to download the actual file.</p>
+      <div class="filters choices">
+        <label>Export as <select id="trial-format"></select></label>
+        <label>Canvas API
+          <select id="trial-api">
+            <option value="toDataURL">toDataURL</option>
+            <option value="toBlob">toBlob</option>
+            <option value="convertToBlob">OffscreenCanvas.convertToBlob</option>
+          </select>
+        </label>
+        <button id="run-encoder" type="button">Compare exports</button>
+      </div>
+      <p id="trial-status" role="status">Runs locally on demand. Results are included in Save results.</p>
+      <div id="trial-grid"></div>
+      <p class="fine">RGB and alpha show mean absolute error per channel on a 0–255 scale. RGB is compared
+        over black. Zero means the pixels matched this canvas. A browser may ignore quality or switch codecs.
+        Identical files are compared byte for byte. Icons use a 256 × 256 source.</p>
+    </div>
     <aside><strong>More comparisons</strong>
       <a href="https://squoosh.app/">Squoosh</a>
       <a href="https://jpegxl.info/">JPEG XL resources</a>
@@ -301,6 +322,7 @@
 <script src="formats.js"></script>
 <script src="signatures.js"></script>
 <script src="checks.js"></script>
+<script src="encoders.js"></script>
 <script src="gamepads.js"></script>
 <script src="language.js"></script>
 <script src="apis.js"></script>

@@ -142,7 +142,7 @@ aside { gap: 8px 21px; margin-top: 22px; font-size: 14px; }
 .choices { margin: 18px 0 16px; gap: 18px; }
 .choices label { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 600; }
 .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
-.pair a, .tile {
+.pair a, #trial-grid a, .tile {
   background-color: white;
   background-image: conic-gradient(#e2e8ee 25%, white 0 50%, #e2e8ee 0 75%, white 0);
   background-size: 24px 24px;
@@ -150,6 +150,24 @@ aside { gap: 8px 21px; margin-top: 22px; font-size: 14px; }
 .pair a { display: block; overflow: hidden; border-radius: 10px; }
 .pair img { display: block; width: 100%; height: auto; aspect-ratio: 1; }
 figcaption { font-size: 14px; font-weight: 570; margin-top: 8px; }
+#encoders { border-top: 1px solid #d5e0e5; margin-top: 26px; padding-top: 22px; }
+#encoders h3 { margin-bottom: 6px; }
+#run-encoder { padding: 9px 16px; background: #00677a; border: 0; color: white; font-weight: 600; }
+#run-encoder:hover { background: #065468; }
+#run-encoder:disabled { opacity: .6; cursor: wait; }
+#trial-status { font-weight: 550; font-size: 15px; color: #155469; }
+#trial-grid { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 16px; margin: 14px 0; }
+#trial-grid:empty { display: none; }
+#trial-grid figure { min-width: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+#trial-grid a { display: block; border-radius: 9px; overflow: hidden; }
+#trial-grid a:hover { outline: 2px solid #00677a; }
+#trial-grid img { display: block; width: 100%; aspect-ratio: 1; }
+#trial-grid small { display: block; color: #50697a; font-size: 13px; font-weight: 400; }
+@media (max-width: 760px) {
+  #trial-grid { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; }
+  #encoders label { width: 100%; justify-content: space-between; }
+  #encoders select { width: 60%; }
+}
 #display { white-space: pre-wrap; }
 .colour-row { display: grid; grid-template-columns: 1fr 22% 22%; gap: 24px; align-items: center; }
 .colour-row, .colour-panel {

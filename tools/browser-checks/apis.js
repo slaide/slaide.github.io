@@ -480,7 +480,7 @@ Promise.all([imagesReady, ...tasks]).then(() => {
   save.onclick = () => {
     const result = {date:new Date().toISOString(), browser:navigator.userAgent, display:byId('display').textContent,
       secureContext:window.isSecureContext, crossOriginIsolated:window.crossOriginIsolated,
-      images:reports, apis:apiResults, gamepads, javascript:languageResults};
+      images:reports, encoderTrials, apis:apiResults, gamepads, javascript:languageResults};
     const link = element('a');
     link.download = 'browser-checks.json';
     link.href = URL.createObjectURL(new Blob([JSON.stringify(result,null,2)],{type:'application/json'}));

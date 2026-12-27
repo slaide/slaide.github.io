@@ -7,6 +7,20 @@ A browser may deny canvas reads when the page is opened as a local file.
 The page requests its own files and keeps the results in memory until you
 save them. The links under each section open other sites.
 
+## Compare canvas encoders
+
+Select the photo or illustration, an output format and a canvas API.
+**Compare exports** encodes the PNG at four requested quality values.
+A successful result has the requested MIME type, matching signature and
+correct dimensions. Download its preview to inspect the file. The report
+keeps measurements from each run and omits the files.
+
+RGB error compares all three channels after compositing each pixel over
+black. Alpha is measured separately. Both are mean absolute errors on a
+0–255 scale. Exact results describe this sample after canvas readback.
+Other images or browsers can give different results. A WebP switch from
+VP8 to VP8L is identified from the bitstream.
+
 ## What the results mean
 
 * A row describes the files linked from it. Expand a row to see which

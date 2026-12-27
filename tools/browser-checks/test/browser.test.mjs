@@ -2,8 +2,8 @@
 import {inflateSync} from 'node:zlib';
 import {test, before, after} from 'node:test';
 import assert from 'node:assert/strict';
-import {execFile} from 'node:child_process';
-import {promisify} from 'node:util';
+import {spawn} from 'node:child_process';
+import {once} from 'node:events';
 import {createServer} from 'node:http';
 import {existsSync, readFileSync, mkdtempSync, rmSync, readdirSync} from 'node:fs';
 import {join, dirname} from 'node:path';
@@ -30,6 +30,13 @@ function chrome() {
 
 // Serve the actual files over loopback so canvas reads are same-origin.
 const server = createServer((req, res) => {
+  if (req.method==='POST' && req.url==='/observations') {
+    let json = '';
+    req.setEncoding('utf8');
+    req.on('data', chunk => { json += chunk; });
+    req.on('end', () => { res.end(); server.emit('observed',json); });
+    return;
+  }
   const name = new URL(req.url, 'http://localhost').pathname.slice(1);
   if (!/^[\w.\/-]+$/.test(name) || name.includes('..') || !existsSync(join(root, name))) {
     if (name !== 'favicon.ico') missing.add(name);
@@ -79,6 +86,8 @@ function deviceStubs() {
 
 function inspect() {
   const get = id => document.getElementById(id);
+  const send = result => fetch('/observations',{method:'POST',body:JSON.stringify(result)});
+  window.addEventListener('unhandledrejection', event => send({failure:String(event.reason)}));
   const poll = setInterval(async () => {
     if (!document.documentElement.hasAttribute('data-ready')) return;
     clearInterval(poll);
@@ -156,6 +165,20 @@ function inspect() {
     const manual = get('details-jpeg').querySelector('.review');
     manual.value = 'pass';
     manual.dispatchEvent(new Event('change'));
+    const trials = {};
+    if (get('run-encoder')) {
+      for (const [id,method] of [['jpeg','toDataURL'],['webp','convertToBlob'],['gif','toDataURL'],['png','toBlob']]) {
+        get('trial-format').value = id;
+        get('trial-api').value = method;
+        await runEncoderTrials();
+        trials[id] = {
+          ...encoderTrials[encoderTrials.length-1],
+          links:[...get('trial-grid').querySelectorAll('a')].map(a=>a.download),
+          message:get('trial-status').textContent,
+          overflow:get('trial-grid').scrollWidth-get('trial-grid').clientWidth
+        };
+      }
+    }
     get('save').click();
     const saved = await (await fetch(download)).json();
     const exports = {};
@@ -298,13 +321,10 @@ function inspect() {
       get('scan-pads').click();
       padTest.empty = get('pad-status').innerText;
     }
-    const result = {variants,exports,exportFailures,probeCases,probes,gainReview,gainStrip, padTest, gamepads:saved.gamepads, expanded, language, tileGap, apiRows, apis:saved.apis, deviceCalls:window.deviceCalls, help, hdrGuide, clipped, simulated, hdrChoices, display, comparison, rows, matches, details, verdict, tableOverflow, wrong, review, api, pairs, text: document.body.innerText,
+    const result = {trials,trialReport:saved.encoderTrials,variants,exports,exportFailures,probeCases,probes,gainReview,gainStrip, padTest, gamepads:saved.gamepads, expanded, language, tileGap, apiRows, apis:saved.apis, deviceCalls:window.deviceCalls, help, hdrGuide, clipped, simulated, hdrChoices, display, comparison, rows, matches, details, verdict, tableOverflow, wrong, review, api, pairs, text: document.body.innerText,
       reference: get('reference').getAttribute('src'), sample: get('sample').getAttribute('src'),
       links: [...document.links].map(a => a.getAttribute('href'))};
-    const output = document.createElement('output');
-    output.id = 'observed';
-    output.textContent = encodeURIComponent(JSON.stringify(result));
-    document.body.append(output);
+    await send(result);
   }, 50);
 }
 
@@ -313,15 +333,22 @@ before(async () => {
   if (!existsSync(page)) return;
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   const profile = mkdtempSync(join(tmpdir(), 'browser-checks-'));
-  try {
-    const {stdout} = await promisify(execFile)(chrome(), [
+  // Native Blob encodes can still be running when Chromium's virtual
+  // clock expires. Wait for the page to report its actual completion.
+  const observed = once(server,'observed',{signal:AbortSignal.timeout(60000)});
+  const child = spawn(chrome(), [
       '--headless', '--window-size=390,844', '--use-gl=angle', '--use-angle=swiftshader', '--no-first-run', '--user-data-dir=' + profile,
-      '--virtual-time-budget=30000', '--dump-dom', 'http://127.0.0.1:' + server.address().port + '/index.html'
-    ], {timeout: 60000, maxBuffer: 2 ** 22});
-    const result = stdout.match(/<output id="observed">([^<]+)<\/output>/);
-    assert.ok(result, 'Browser checks did not finish or controls failed');
-    run = JSON.parse(decodeURIComponent(result[1]));
+      'http://127.0.0.1:' + server.address().port + '/index.html'
+    ], {stdio:'ignore'});
+  const closed = once(child,'close');
+  try {
+    const [json] = await Promise.race([observed,closed]);
+    assert.ok(typeof json==='string', 'Chromium closed before the checks finished');
+    run = JSON.parse(json);
+    assert.ok(!run.failure,run.failure);
   } finally {
+    child.kill();
+    await closed;
     rmSync(profile, {recursive:true, force:true});
   }
 });
@@ -388,6 +415,32 @@ test('canvas exports verify type, signature, dimensions and eight pixels without
   assert.ok(pairs.some(([actual,reference]) => actual.startsWith('data:image/png;') && reference.endsWith('chart.png')));
   assert.equal(exports.gif.export.type,'image/png');
   assert.equal(exports.gif.state,'fail');
+});
+
+test('the encoder comparison measures four qualities using three canvas APIs and saves evidence only', () => {
+  const {trials,trialReport} = results();
+  assert.ok(trials.jpeg, 'Missing encoder comparison');
+  assert.equal(trialReport.length,4);
+  assert.doesNotMatch(JSON.stringify(trialReport),/data:|blob:|base64,/);
+  for (const id of ['jpeg','webp','png']) {
+    const t = trials[id];
+    assert.equal(t.motif,'art');
+    assert.deepEqual(t.outputs.map(row=>row.quality),[0.1,0.5,0.9,1]);
+    assert.ok(t.outputs.every(row=>row.bytes>0 && row.signature && row.type==='image/'+id &&
+      row.width===512 && row.height===512 && row.rgbError>=0 && row.alphaError>=0),JSON.stringify(t));
+    assert.equal(t.links.length,4);
+    assert.ok(t.links.every(file=>file.endsWith(id==='jpeg'?'.jpg':'.'+id)));
+    assert.ok(t.overflow<=1);
+  }
+  assert.ok(trials.jpeg.outputs[0].rgbError>trials.jpeg.outputs[3].rgbError);
+  assert.ok(trials.jpeg.outputs.every(r=>r.alphaError>0));
+  assert.equal(trials.jpeg.identical,false);
+  assert.equal(trials.png.identical,true);
+  assert.ok(trials.png.outputs.every(r=>r.rgbError===0 && r.alphaError===0),JSON.stringify(trials.png));
+  assert.ok(trials.webp.outputs.some(r=>r.mode==='VP8L') && trials.webp.outputs.some(r=>r.mode==='VP8'));
+  assert.ok(trials.gif.outputs.every(r=>r.type==='image/png' && r.error));
+  assert.equal(trials.gif.links.length,0);
+  assert.match(trials.gif.message,/image\/png/);
 });
 
 test('a mislabeled file, wrong dimensions and wrong pixels each fail canvas export', () => {
