@@ -123,11 +123,26 @@
         </div>
         <div class="compare-actions">
           <button id="show-difference" type="button" aria-pressed="false" aria-controls="difference">Difference ×8</button>
-          <button id="run-decoder" type="button">Time decodes</button>
+          <button id="run-decoder" type="button" aria-controls="decoder-results">Time all formats</button>
         </div>
       </div>
     </div>
     <p id="decoder-status" role="status"></p>
+    <details id="decoder-results" hidden>
+      <summary id="decoder-title"></summary>
+      <table aria-labelledby="decoder-title" aria-describedby="decoder-note">
+        <thead>
+          <tr>
+            <th scope="col">Format</th>
+            <th scope="col">Size</th>
+            <th scope="col">Image<wbr>Decoder</th>
+            <th scope="col">create<wbr>Image<wbr>Bitmap</th>
+          </tr>
+        </thead>
+        <tbody id="decoder-rows"></tbody>
+      </table>
+      <p class="fine" id="decoder-note"></p>
+    </details>
     <p id="difference-note" role="status"></p>
     <div class="pair">
       <figure>
@@ -158,13 +173,14 @@
       by Alexis Lours (<a href="https://creativecommons.org/licenses/by/2.0/">CC BY 2.0</a>). AI-authored SVG illustration.</p>
     <details class="notes">
       <summary>How decode time is measured</summary>
-      <p>Each run decodes both files five times at their original size, regardless of zoom. Pairs use
-        ImageDecoder when it supports both formats. Otherwise the browser opens each file in a fresh
-        image element and calls createImageBitmap. This includes rasterizing SVG.
-        The timer starts with the file in memory and stops when the first complete frame
-        or bitmap is ready. It includes setup and scheduling. Downloads and screen drawing are excluded.</p>
-      <p>The labels show the median. Save results keeps all five readings. Caching, other work and clock
-        precision affect these numbers. Compare results from the same API and image size.</p>
+      <p>Time all formats tests every file for the selected subject at its original size, regardless of zoom.
+        Each column shows the median of five runs per file. Compare times within a column.</p>
+      <p>Each file is fetched once before timing. ImageDecoder measures from creating a decoder to
+        receiving the first complete frame. The createImageBitmap column measures loading a fresh image
+        from memory and creating its bitmap, including rasterizing SVG.</p>
+      <p>Both methods include setup and scheduling. Downloads and screen drawing are excluded.
+        Caching, other work and clock precision affect the readings. Save results keeps the individual
+        times and any errors.</p>
     </details>
     <div id="encoders">
       <h3>Try your browser’s encoder</h3>

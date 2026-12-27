@@ -285,7 +285,7 @@ const interfaces = {
     }],
     ['OffscreenCanvas','OffscreenCanvas','Paint and read a pixel on a detached 2D canvas.',offscreen],
     ['ImageBitmap','Window/createImageBitmap','Copy a pixel to a bitmap, clear the canvas and draw it back.',bitmap],
-    ['ImageDecoder','ImageDecoder','Query still image types. Use Time decodes in Compare images to measure the selected files.',() => {
+    ['ImageDecoder','ImageDecoder','Query still image types. Use Time all formats in Compare images to measure every encoding of the selected picture.',() => {
       if (!window.ImageDecoder) return fail('ImageDecoder unavailable');
       return codecs([['PNG','image/png'],['JPEG','image/jpeg'],['WebP','image/webp'],['AVIF','image/avif'],['JPEG XL','image/jxl']],
         type => ImageDecoder.isTypeSupported(type));

@@ -7,6 +7,8 @@ const pictures = {
 const panes = ['reference','sample'];
 const steps = byId('zoom').querySelectorAll('button');
 const crop = {scale:1,x:0,y:0};
+const decoderTrials = [];
+const decoderMethods = ['ImageDecoder','createImageBitmap'];
 
 // Size the SVG itself so the browser paints fresh paths at each zoom level.
 // All offsets are fractions of the enclosing square, including on thumbnails.
@@ -140,7 +142,6 @@ function compareImages() {
   const type = byId('encoding').value;
   resetDifference();
   byId('show-difference').hidden = type==='svg';
-  byId('decoder-status').textContent = '';
   byId('image-guide').textContent = !art ?
     'Both files use the same 1024 × 1024 crop. Look for lost feather detail and colour changes along the bill.' :
     type==='svg' ? 'The PNG has 512 × 512 pixels. Zoom in on the eye to see how SVG redraws the curves at each size.' :
@@ -156,7 +157,6 @@ function compareImages() {
     link.textContent = name+(i===0 ? ' reference' : '');
     link.href = src;
     byId(id+'-size').textContent = (bytes/1024).toFixed(1)+' KiB';
-    byId(id+'-time').textContent = '';
     img.alt = (art ? 'Illustrated' : 'Photographed')+' kingfisher · '+name;
     img.onerror = () => {
       img.hidden = frame.disabled = true;
@@ -170,6 +170,7 @@ function compareImages() {
       img.onerror();
     }
   }
+  showDecoderResults(files);
 }
 
 function selectPicture() {
@@ -188,87 +189,131 @@ byId('motif').onchange = selectPicture;
 byId('encoding').onchange = compareImages;
 selectPicture();
 
-// Use one API for the entire pair. In particular SVG is a drawing, so time
-// creation of two bitmaps when comparing it with the raster reference.
-const decoderTrials = [];
-
-async function decoderMethod(files) {
-  if (typeof ImageDecoder==='function') {
-    try {
-      const supported = await Promise.all(files.map(f=>ImageDecoder.isTypeSupported(f.type)));
-      if (supported.every(Boolean)) return 'ImageDecoder';
-    } catch { /* A browser may reject an unsupported MIME type. */ }
-  }
-  if (typeof createImageBitmap==='function') return 'createImageBitmap';
-  throw new Error('No common decoder available for these files.');
-}
-
-async function timeFile(file, method, side) {
-  const response = await fetch('examples/'+file.file);
-  if (!response.ok) throw new Error('Could not fetch '+file.file);
-  const bytes = await response.arrayBuffer();
-  file.bytes = bytes.byteLength;
+// Keep the two APIs separate. Creating a bitmap from an image also
+// includes loading the image from memory and rendering SVG paths.
+async function timeFile(type, bytes, method, side) {
   const webCodecs = method==='ImageDecoder';
-  const blob = webCodecs ? null : new Blob([bytes],{type:file.type});
-  const samples = [];
+  if (webCodecs) {
+    if (typeof ImageDecoder!=='function' || !await ImageDecoder.isTypeSupported(type))
+      throw new Error('ImageDecoder does not support '+type+'.');
+  } else if (typeof createImageBitmap!=='function') {
+    throw new Error('createImageBitmap is unavailable.');
+  }
+  const blob = webCodecs ? null : new Blob([bytes],{type});
+  const samplesMs = [];
   for (let i=0;i<5;i++) {
     // Chromium can display an SVG in an <img> but rejects the same Blob
-    // passed directly to createImageBitmap. Give both files fresh URLs.
+    // passed directly to createImageBitmap. Give each image a fresh URL.
     const url = webCodecs ? null : URL.createObjectURL(blob);
     let decoder, image;
     try {
       const start = performance.now();
       if (webCodecs) {
-        decoder = new ImageDecoder({type:file.type,data:bytes});
+        decoder = new ImageDecoder({type,data:bytes});
         const frame = await decoder.decode({frameIndex:0,completeFramesOnly:true});
         image = frame.image;
         if (!frame.complete) throw new Error('Incomplete frame.');
       } else {
         image = await createImageBitmap(await trialImage(url));
       }
-      samples.push(performance.now()-start);
-      file.width = webCodecs ? image.displayWidth : image.width;
-      file.height = webCodecs ? image.displayHeight : image.height;
-      if (file.width!==side || file.height!==side) throw new Error('Wrong dimensions.');
+      samplesMs.push(performance.now()-start);
+      const width = webCodecs ? image.displayWidth : image.width;
+      const height = webCodecs ? image.displayHeight : image.height;
+      if (width!==side || height!==side) throw new Error('Wrong dimensions.');
     } finally {
       if (url) URL.revokeObjectURL(url);
       if (image) image.close();
       if (decoder) decoder.close();
     }
   }
-  file.samplesMs = samples;
-  file.decodeMs = samples.slice().sort((a,b)=>a-b)[2];
+  return {width:side,height:side,samplesMs,decodeMs:samplesMs.slice().sort((a,b)=>a-b)[2]};
+}
+
+function decodeLabel(time) {
+  return time?.decodeMs===undefined ? '—' : time.decodeMs.toFixed(2)+' ms';
+}
+
+function showDecoderResults(displayed = comparisonFiles()) {
+  const motif = byId('motif').value;
+  const trial = decoderTrials.findLast(t=>t.motif===motif);
+  const panel = byId('decoder-results'), rows = byId('decoder-rows');
+  rows.replaceChildren();
+  panel.hidden = !trial;
+  if (!trial) {
+    for (const id of panes) byId(id+'-time').textContent = '';
+    return;
+  }
+
+  // Prefer one shared measurement path for both captions, even for SVG.
+  const pair = displayed.map(({file})=>trial.files.find(f=>f.file===file));
+  const shared = decoderMethods.find(m=>pair.every(f=>f.timings[m]?.decodeMs!==undefined));
+  for (const [i,id] of panes.entries()) {
+    const times = pair[i].timings;
+    const method = shared || decoderMethods.find(m=>times[m]?.decodeMs!==undefined);
+    byId(id+'-time').textContent = decodeLabel(times[method]);
+    byId(id+'-time').title = method || 'Unavailable';
+  }
+
+  const side = pictures[motif].side;
+  byId('decoder-title').textContent = (motif==='art' ? 'Vector illustration' : 'Photograph')+
+    ' · '+side+' × '+side+' · Median of 5 decodes';
+  const note = shared ? 'Image captions show '+shared+' times.' : 'No shared timing method for the displayed files.';
+  let unavailable = false;
+  for (const file of trial.files) {
+    const row = element('tr',file===pair[1] ? 'current' : '');
+    const name = element('th','',file.name);
+    name.scope = 'row';
+    row.appendChild(name);
+    row.appendChild(element('td','',(file.bytes/1024).toFixed(1)+' KiB'));
+    for (const method of decoderMethods) {
+      const time = file.timings[method];
+      const cell = element('td','',decodeLabel(time));
+      if (file.error || time?.error) {
+        unavailable = true;
+        cell.title = file.error || time.error;
+      }
+      row.appendChild(cell);
+    }
+    rows.appendChild(row);
+  }
+  byId('decoder-note').textContent = note+(unavailable ? ' A dash means the timing is unavailable.' : '');
 }
 
 async function runDecoderTrials() {
   const button = byId('run-decoder');
   if (button.disabled) return;
   const controls = [button,byId('motif'),byId('encoding'),byId('run-encoder')];
-  for (const control of controls) control.disabled = true;
-  const trial = {motif:byId('motif').value, files:comparisonFiles()};
+  const motif = byId('motif').value;
+  const files = Object.keys(pictures[motif].bytes).map(key=>comparisonFile(motif,key));
   const status = byId('decoder-status');
-  status.textContent = 'Preparing decoder…';
-  for (const id of panes) byId(id+'-time').textContent = '';
+  for (const control of controls) control.disabled = true;
   try {
-    trial.method = await decoderMethod(trial.files);
-    for (const [i,file] of trial.files.entries()) {
-      status.textContent = 'Timing '+file.name+' with '+trial.method+'…';
-      const label = byId(panes[i]+'-time');
+    for (const [i,file] of files.entries()) {
+      status.textContent = 'Timing '+file.name+' · '+(i+1)+' of '+files.length+'…';
+      file.timings = {};
+      let bytes;
       try {
-        await timeFile(file,trial.method,pictures[trial.motif].side);
-        label.textContent = file.decodeMs.toFixed(2)+' ms';
+        const response = await fetch('examples/'+file.file);
+        if (!response.ok) throw new Error('Could not fetch '+file.file);
+        bytes = await response.arrayBuffer();
+        file.bytes = bytes.byteLength;
       } catch (error) {
         file.error = error.message || String(error);
-        label.textContent = 'Unavailable';
+        continue;
+      }
+      for (const method of decoderMethods) {
+        try {
+          file.timings[method] = await timeFile(file.type,bytes,method,pictures[motif].side);
+        } catch (error) {
+          file.timings[method] = {error:error.message || String(error)};
+        }
       }
     }
-    const errors = trial.files.filter(f=>f.error).map(f=>f.name+' · '+f.error);
-    const summary = errors.length===2 ? 'No timings available.' : 'Median of 5 successful decodes.';
-    status.textContent = trial.method+' · '+[summary,...errors].join(' ');
-  } catch (error) {
-    trial.error = status.textContent = error.message || String(error);
+    decoderTrials.push({motif,files});
+    showDecoderResults();
+    byId('decoder-results').open = true;
+    status.textContent = '';
   } finally {
-    decoderTrials.push(trial);
     for (const control of controls) control.disabled = false;
   }
 }

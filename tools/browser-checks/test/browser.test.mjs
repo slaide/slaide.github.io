@@ -103,6 +103,13 @@ function inspect() {
     const matches = [...document.querySelectorAll('tr[data-format]')].filter(row => row.offsetHeight).map(row => row.dataset.format);
     const encodings = () => [...get('encoding').options].map(o=>o.value);
     const viewer = {photoTypes:encodings()};
+    const timings = () => ({
+      rows:[...document.querySelectorAll('#decoder-results tbody tr')].map(tr=>
+        [...tr.cells].map(cell=>cell.textContent)),
+      visible:!!get('decoder-results')?.offsetHeight && get('decoder-results').open,
+      pair:['reference','sample'].map(id=>get(id+'-time').textContent),
+      overflow:get('compare').scrollWidth-get('compare').clientWidth
+    });
     if (typeof pictures!=='undefined') viewer.pictures = pictures;
     const readPixels = (id,side) => {
       const canvas = document.createElement('canvas');
@@ -114,8 +121,15 @@ function inspect() {
       return ctx.getImageData(0,0,side,side).data;
     };
     if (get('run-decoder')) {
-      await runDecoderTrials();
+      const request = window.fetch;
+      viewer.fetches = [];
+      window.fetch = (...args) => {
+        viewer.fetches.push(String(args[0]));
+        return request(...args);
+      };
+      try { await runDecoderTrials(); } finally { window.fetch = request; }
       viewer.photo = get('compare').innerText;
+      viewer.photoTimes = timings();
     }
     if (get('show-difference')) {
       await Promise.all(['sample','reference'].map(id=>get(id).decode()));
@@ -152,9 +166,10 @@ function inspect() {
       viewer.raster = {};
       measureTrial(ref,readPixels('sample',512),viewer.raster);
       viewer.svgLink = get('open-sample').getAttribute('href');
-      viewer.fresh = get('sample-time').textContent;
+      viewer.fresh = timings();
       await runDecoderTrials();
       viewer.vector = get('compare').innerText;
+      viewer.artTimes = timings();
     }
     if (get('zoom')) {
       const frame = get('sample').parentElement;
@@ -170,7 +185,7 @@ function inspect() {
     get('encoding').dispatchEvent(new Event('change'));
     if (get('zoom')) {
       viewer.switched = view('sample');
-      viewer.cleared = get('sample-time').textContent;
+      viewer.webpTimes = timings();
       get('zoom').querySelector('[value="1"]').click();
       viewer.fit = [view('reference'),view('sample')];
     }
@@ -183,15 +198,27 @@ function inspect() {
       viewer.palette = {src:get('sample').getAttribute('src'),link:get('open-sample').getAttribute('href'),
         difference:!get('difference').hidden, guide:get('image-guide').textContent};
       measureTrial(readPixels('reference',512),readPixels('sample',512),viewer.palette);
-      await runDecoderTrials();
+      // Exercise an unavailable decoder and a failed fetch in the middle
+      // of the second run. Later files must still get bitmap timings.
+      const request = window.fetch, decoder = window.ImageDecoder;
+      window.ImageDecoder = undefined;
+      window.fetch = (url,...args) => url==='examples/art.jpg' ?
+        Promise.resolve(new Response(null,{status:503})) : request(url,...args);
+      try { await runDecoderTrials(); } finally {
+        window.fetch = request;
+        window.ImageDecoder = decoder;
+      }
+      viewer.retry = timings();
     }
     get('motif').value = 'photo';
     get('motif').dispatchEvent(new Event('change'));
     viewer.backToPhoto = encodings();
     viewer.photoSample = get('sample').getAttribute('src');
+    viewer.returnedPhoto = timings();
     get('motif').value = 'art';
     get('motif').dispatchEvent(new Event('change'));
     viewer.backToArt = encodings();
+    viewer.returnedArt = timings();
     get('encoding').value = 'webp';
     get('encoding').dispatchEvent(new Event('change'));
     get('filter').value = '';
@@ -860,31 +887,70 @@ test('the difference view amplifies RGB changes, keeps the original mean and fol
   assert.ok(diff.reset,'Switching to SVG must clear the raster comparison');
 });
 
-test('decoder trials time in-memory frames and SVG rasterization and save measurements only', () => {
-  const {trials,photo,vector,fresh,cleared} = results().viewer;
+test('one decoder run times every encoding of the selected picture and saves the measurements', () => {
+  const {trials,photo,vector,fetches} = results().viewer;
   assert.equal(trials?.length,3);
-  assert.equal(trials[0].method,'ImageDecoder');
-  assert.equal(trials[1].method,'createImageBitmap');
-  assert.equal(trials[2].method,'ImageDecoder');
-  assert.deepEqual(trials[2].files.map(f=>f.type),['image/png','image/png']);
+  const photos = ['photo.png','photo.jpg','photo.webp','photo.avif','photo.jxl'];
+  const art = ['art.png','art.svg','art-palette.png','art.jpg','art.webp','art.avif','art.jxl'];
+  assert.deepEqual(fetches.toSorted(),photos.map(name=>'examples/'+name).toSorted());
   assert.match(photo,/ImageDecoder.*ms/s);
   assert.match(vector,/createImageBitmap.*ms/s);
-  assert.equal(fresh,'');
-  assert.equal(cleared,'');
-  for (const [trial,motif,file,side] of [[trials[0],'photo','photo.jpg',1024],
-      [trials[1],'art','art.svg',512],[trials[2],'art','art-palette.png',512]]) {
+  for (const [trial,motif,files,side] of [[trials[0],'photo',photos,1024],
+      [trials[1],'art',art,512],[trials[2],'art',art,512]]) {
     assert.equal(trial.motif,motif);
-    assert.deepEqual(trial.files.map(f=>f.file),[motif+'.png',file]);
+    assert.deepEqual(trial.files.map(f=>f.file),files);
     for (const f of trial.files) {
       assert.equal(f.bytes,readFileSync(join(root,'examples',f.file)).length);
-      assert.deepEqual([f.width,f.height],[side,side]);
-      assert.equal(f.samplesMs.length,5);
-      assert.ok(f.samplesMs.every(n=>Number.isFinite(n) && n>=0));
-      assert.equal(f.decodeMs,f.samplesMs.toSorted((a,b)=>a-b)[2]);
+      if (trial===trials[2] && f.file==='art.jpg') continue;
+      if (f.file.endsWith('.png')) assert.equal(f.type,'image/png');
+      for (const method of ['ImageDecoder','createImageBitmap']) {
+        const time = f.timings[method];
+        if (time.error) {
+          assert.ok(f.type==='image/jxl' || (method==='ImageDecoder' &&
+            (trial===trials[2] || f.type==='image/svg+xml')),f.file+' '+method+' '+time.error);
+          assert.equal(time.decodeMs,undefined);
+          continue;
+        }
+        assert.deepEqual([time.width,time.height],[side,side]);
+        assert.equal(time.samplesMs.length,5);
+        assert.ok(time.samplesMs.every(n=>Number.isFinite(n) && n>=0));
+        assert.equal(time.decodeMs,time.samplesMs.toSorted((a,b)=>a-b)[2]);
+      }
     }
   }
   assert.doesNotMatch(JSON.stringify(trials),/data:|blob:|base64,/);
   assert.equal(results().apis.ImageDecoder.checks.find(c=>c.name==='JPEG').state,'pass');
+});
+
+test('the timing table follows the subject while the two labels follow the selected encoding', () => {
+  const {trials,photoTimes,artTimes,fresh,webpTimes,returnedPhoto,returnedArt,retry} = results().viewer;
+  assert.equal(fresh.visible,false);
+  assert.deepEqual(fresh.pair,['','']);
+  for (const [snapshot,trial] of [[photoTimes,trials[0]],[artTimes,trials[1]],[retry,trials[2]]]) {
+    assert.ok(snapshot.visible);
+    assert.ok(snapshot.overflow<=1);
+    const label = time => time?.decodeMs===undefined ? '—' : time.decodeMs.toFixed(2)+' ms';
+    assert.deepEqual(snapshot.rows,trial.files.map(f=>[f.name,(f.bytes/1024).toFixed(1)+' KiB',
+      label(f.timings?.ImageDecoder),label(f.timings?.createImageBitmap)]));
+  }
+  assert.deepEqual(photoTimes.pair,[photoTimes.rows[0][2],photoTimes.rows[1][2]]);
+  assert.deepEqual(artTimes.pair,[artTimes.rows[0][3],artTimes.rows[1][3]]);
+  assert.deepEqual(webpTimes.rows,artTimes.rows);
+  assert.deepEqual(webpTimes.pair,[artTimes.rows[0][2],artTimes.rows[4][2]]);
+  assert.deepEqual(returnedPhoto.rows,photoTimes.rows);
+  assert.deepEqual(returnedArt.rows,retry.rows);
+});
+
+test('failed files and missing WebCodecs leave the other bitmap timings available', () => {
+  const {trials,retry} = results().viewer;
+  const files = trials[2].files;
+  assert.match(files.find(f=>f.file==='art.jpg')?.error || '',/fetch.*art\.jpg/);
+  assert.equal(retry.rows.length,7);
+  assert.ok(retry.rows.every(row=>row[2]==='—'));
+  assert.equal(retry.rows[3][3],'—');
+  assert.match(retry.rows[4][3],/ ms$/);
+  assert.deepEqual(retry.pair,[retry.rows[0][3],retry.rows[2][3]]);
+  assert.ok(files[0].timings.ImageDecoder.error);
 });
 
 test('every API links to its documentation and explains the saved result', () => {

@@ -178,14 +178,24 @@ Black means all three channels match. The reported mean uses the original
 separately in the canvas encoder tests. The SVG stays a live vector image
 at every zoom level, so the fixed pixel grid comparison is hidden for SVG.
 
-**Time decodes** reads the two files into memory and times five fresh
-decodes per file. When both types are supported by WebCodecs, timing starts
-before constructing ImageDecoder and ends with the first complete frame.
-Otherwise both files use a new image element with a fresh Blob URL followed
-by createImageBitmap, including rasterization for SVG. Both paths check
-the dimensions and release the frame or bitmap each time. The page shows
-median milliseconds. Save results includes the API, individual readings,
-median, byte counts, dimensions and errors in `decoderTrials`.
+**Time all formats** measures every encoding of the selected subject,
+including the PNG reference. The photograph has five files. The illustration
+also has SVG and Palette PNG. Each file is fetched once before timing.
+The table reports median milliseconds for five fresh decodes per API.
+
+* ImageDecoder measures from construction to the first complete frame.
+* createImageBitmap includes loading an image element from a fresh Blob
+  URL and creating the bitmap, including rasterization for SVG.
+
+Both paths check the dimensions and release the frame or bitmap each time.
+Unavailable timings appear as a dash. Switching the encoding updates the
+two captions from the latest run for that subject. The captions prefer
+ImageDecoder if both files support it, then createImageBitmap.
+**Save results** keeps all runs in `decoderTrials`. Each file records its
+byte count and a `timings` entry for each API with the five readings,
+median and dimensions or a measurement error. A failed fetch records
+a file error and the run continues.
+
 Downloads and screen drawing are excluded. Setup, scheduling, caching and
 clock precision can affect these local measurements. Compare like sizes
 and APIs.
